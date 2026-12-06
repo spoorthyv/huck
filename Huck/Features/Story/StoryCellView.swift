@@ -26,6 +26,11 @@ struct StoryCellView: View {
     @Environment(\.thumbnailSize) private var thumbnailSize
     private var showsThumbnail: Bool { thumbnailSize.side != nil }
 
+    /// Whether this row draws a thumbnail: not when thumbnails are hidden, nor
+    /// for a text post — an Ask HN, say — which links nowhere and so has no
+    /// image, letting its title take the row's full width instead.
+    private var showsRowThumbnail: Bool { showsThumbnail && storyData.storyType != .text }
+
     /// Shared interaction state (drives the upvote arrow's color) and the upvote
     /// action (handles the login gate and the vote toggle).
     @Environment(InteractionStore.self) private var interactionStore
@@ -92,7 +97,7 @@ struct StoryCellView: View {
     private var storyRow: some View {
         VStack(alignment: .leading, spacing: actionsSpacing) {
             HStack(alignment: .top, spacing: 14) {
-                if showsThumbnail, thumbnailPosition == .left {
+                if showsRowThumbnail, thumbnailPosition == .left {
                     thumbnailButton
                 }
                 VStack(alignment: .leading, spacing: titleSpacing) {
@@ -114,7 +119,7 @@ struct StoryCellView: View {
                     .multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if showsThumbnail, thumbnailPosition == .right {
+                if showsRowThumbnail, thumbnailPosition == .right {
                     thumbnailButton
                 }
             }
