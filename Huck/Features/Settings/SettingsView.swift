@@ -40,6 +40,7 @@ struct SettingsView: View {
     /// Whether story cells show the link's domain after the title. Defaults on.
     @AppStorage(FeedSettings.displayStoryDomainKey) private var displayStoryDomain = true
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
+    @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .small
     @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
 
     @AppStorage(ReadingSettings.formatsCodeKey) private var formatsCode = true
@@ -112,6 +113,12 @@ struct SettingsView: View {
                             systemImage: appTheme.systemImage,
                             color: .indigo,
                             selection: $appTheme
+                        )
+                        SettingsMenuPicker(
+                            title: "Tab Size",
+                            systemImage: "capsule",
+                            color: .teal,
+                            selection: $pillTabSize
                         )
                     }
 
@@ -478,6 +485,7 @@ private protocol SettingsMenuOption: Hashable, Identifiable, CaseIterable
 extension AppTheme: @MainActor SettingsMenuOption {}
 extension ThumbnailPosition: @MainActor SettingsMenuOption {}
 extension ThumbnailSize: @MainActor SettingsMenuOption {}
+extension PillTabSize: @MainActor SettingsMenuOption {}
 
 /// A settings row that picks one of several options from a menu. The row shows
 /// just the chosen option's title; each option's icon appears only in the menu.

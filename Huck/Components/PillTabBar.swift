@@ -19,19 +19,30 @@ protocol PillTab: Hashable {
 
 /// The app's shared tab strip, à la the Mail app's category tabs: each tab is a
 /// symbol in a capsule that expands to reveal its title when selected. Used by
-/// the profile, the likes/favorites screens, and search.
+/// the feed, the profile, the likes/favorites screens, and search.
 ///
 /// The strip scrolls horizontally only when the pills don't fit — with a handful
-/// of tabs it still reads as a plain, static row.
+/// of tabs it still reads as a plain, static row. Its size is chosen in
+/// Settings (see `PillTabSize`), and its colors are worked out against the
+/// theme's background (see `PillTabColors`).
 struct PillTabBar<Tab: PillTab>: View {
     let tabs: [Tab]
     @Binding var selection: Tab
 
+    @Environment(\.pillTabSize) private var size
+    @Environment(\.self) private var environment
+
+    /// Scales the medium size's fixed measurements with Dynamic Type.
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
     var body: some View {
+        let background = ThemeStyle(role: .background).resolve(in: environment).resolve(in: environment)
+        let unselectedFill = PillTabColors.unselectedFill(on: background)
+        let unselectedSymbol = PillTabColors.unselectedSymbol(on: unselectedFill)
         ScrollView(.horizontal) {
             HStack(spacing: 10) {
                 ForEach(tabs, id: \.self) { tab in
-                    pill(for: tab)
+                    pill(for: tab, unselectedFill: Color(unselectedFill), unselectedSymbol: Color(unselectedSymbol))
                 }
             }
             .padding(.horizontal)
@@ -46,13 +57,17 @@ struct PillTabBar<Tab: PillTab>: View {
     }
 
     /// A single tab pill. Unselected it shows only its symbol on a neutral fill;
-    /// selected it fills with the tab's color and expands to include the title.
-    private func pill(for tab: Tab) -> some View {
+    /// selected it fills with a soft take on the tab's color and expands to
+    /// include the title.
+    private func pill(for tab: Tab, unselectedFill: Color, unselectedSymbol: Color) -> some View {
         let selected = selection == tab
+        let fill = selected
+            ? Color(PillTabColors.selectedFill(for: tab.color.resolve(in: environment)))
+            : unselectedFill
         return Button {
             withAnimation(.snappy(duration: 0.3)) { selection = tab }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: size.iconSpacing) {
                 Image(systemName: tab.systemImage)
                 if selected {
                     Text(tab.title)
@@ -60,13 +75,17 @@ struct PillTabBar<Tab: PillTab>: View {
                         .fixedSize()
                 }
             }
-            .font(.subheadline)
-            .foregroundStyle(selected ? Color.white : Color.secondary)
-            .padding(.vertical, 8)
-            .padding(.horizontal, selected ? 14 : 11)
+            .font(size.font)
+            .foregroundStyle(selected ? Color.white : unselectedSymbol)
+            .padding(.vertical, size.verticalPadding)
+            .padding(.horizontal, size.horizontalPadding(selected: selected))
+            .frame(
+                minWidth: size.minWidth(selected: selected).map { $0 * scale },
+                minHeight: size.minHeight.map { $0 * scale }
+            )
             .background {
                 Capsule(style: .continuous)
-                    .fill(selected ? AnyShapeStyle(tab.color) : AnyShapeStyle(Color(.secondarySystemFill)))
+                    .fill(fill)
             }
             .contentShape(Capsule(style: .continuous))
         }

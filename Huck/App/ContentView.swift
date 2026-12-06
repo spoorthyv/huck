@@ -79,6 +79,9 @@ struct ContentView: View {
     @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
 
+    /// How large the category pills draw, chosen in Settings.
+    @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .small
+
     /// Debug mode, switched on in Settings. Re-checked against the build, so a
     /// setting left on while developing never shows the tab in a release build.
     @AppStorage(DebugMode.enabledKey) private var isDebugModeEnabled = false
@@ -154,6 +157,7 @@ struct ContentView: View {
         // split view rather than from their stacks.
         .environment(\.thumbnailPosition, thumbnailPosition)
         .environment(\.thumbnailSize, thumbnailSize)
+        .environment(\.pillTabSize, pillTabSize)
         .environment(\.hackerNews, api)
         .environment(session)
         .environment(interactionStore)
