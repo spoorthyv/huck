@@ -22,6 +22,12 @@ protocol PillTab: Hashable {
 
 extension PillTab {
     var selectedFill: Color? { nil }
+
+    /// The fill the pill takes when selected: its exact fill if it has one,
+    /// or one worked out from its color.
+    func resolvedSelectedFill(in environment: EnvironmentValues) -> Color {
+        selectedFill ?? Color(PillTabColors.selectedFill(for: color.resolve(in: environment)))
+    }
 }
 
 /// The app's shared tab strip, à la the Mail app's category tabs: each tab is a
@@ -35,6 +41,8 @@ extension PillTab {
 struct PillTabBar<Tab: PillTab>: View {
     let tabs: [Tab]
     @Binding var selection: Tab
+    /// Adds a last pill, a pencil, that runs this to edit the tabs.
+    var onEdit: (() -> Void)?
 
     @Environment(\.pillTabSize) private var size
     @Environment(\.self) private var environment
@@ -50,6 +58,9 @@ struct PillTabBar<Tab: PillTab>: View {
             HStack(spacing: 10) {
                 ForEach(tabs, id: \.self) { tab in
                     pill(for: tab, unselectedFill: Color(unselectedFill), unselectedSymbol: Color(unselectedSymbol))
+                }
+                if let onEdit {
+                    editPill(action: onEdit, fill: Color(unselectedFill), symbol: Color(unselectedSymbol))
                 }
             }
             .padding(.horizontal)
@@ -68,22 +79,47 @@ struct PillTabBar<Tab: PillTab>: View {
     /// include the title.
     private func pill(for tab: Tab, unselectedFill: Color, unselectedSymbol: Color) -> some View {
         let selected = selection == tab
-        let fill = selected
-            ? tab.selectedFill ?? Color(PillTabColors.selectedFill(for: tab.color.resolve(in: environment)))
-            : unselectedFill
+        let fill = selected ? tab.resolvedSelectedFill(in: environment) : unselectedFill
         return Button {
             withAnimation(.snappy(duration: 0.3)) { selection = tab }
         } label: {
-            HStack(spacing: size.iconSpacing) {
-                Image(systemName: tab.systemImage)
-                if selected {
-                    Text(tab.title)
-                        .fontWeight(.semibold)
-                        .fixedSize()
+            capsule(selected: selected, fill: fill) {
+                HStack(spacing: size.iconSpacing) {
+                    Image(systemName: tab.systemImage)
+                    if selected {
+                        Text(tab.title)
+                            .fontWeight(.semibold)
+                            .fixedSize()
+                    }
                 }
+                .foregroundStyle(selected ? Color.white : unselectedSymbol)
             }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tab.title)
+        // Set apart from other buttons with the same label — a story row's
+        // Comments button sits right below the Comments pill.
+        .accessibilityIdentifier("pillTab")
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+
+    /// The last pill, a pencil drawn as a tab that isn't selected, which
+    /// opens the tabs' editor.
+    private func editPill(action: @escaping () -> Void, fill: Color, symbol: Color) -> some View {
+        Button(action: action) {
+            capsule(selected: false, fill: fill) {
+                Image(systemName: "pencil")
+                    .foregroundStyle(symbol)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Edit Tabs")
+    }
+
+    /// A pill's content in its capsule, at the chosen size.
+    private func capsule(selected: Bool, fill: Color, @ViewBuilder content: () -> some View) -> some View {
+        content()
             .font(size.font)
-            .foregroundStyle(selected ? Color.white : unselectedSymbol)
             .padding(.vertical, size.verticalPadding)
             .padding(.horizontal, size.horizontalPadding(selected: selected))
             .frame(
@@ -95,13 +131,6 @@ struct PillTabBar<Tab: PillTab>: View {
                     .fill(fill)
             }
             .contentShape(Capsule(style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(tab.title)
-        // Set apart from other buttons with the same label — a story row's
-        // Comments button sits right below the Comments pill.
-        .accessibilityIdentifier("pillTab")
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 }
 

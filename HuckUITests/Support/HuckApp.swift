@@ -17,10 +17,32 @@ extension XCUIApplication {
         return app
     }
 
-    /// Searches Users for `username` and opens their profile.
+    /// A button in the feed's top bar: Search, or More for its ••• menu.
+    @MainActor
+    func toolbarButton(_ label: String) -> XCUIElement {
+        navigationBars.buttons[label].firstMatch
+    }
+
+    /// Opens the feed's ••• menu and taps `item`: New Post, Account or
+    /// Settings.
+    @MainActor
+    func tapMenuItem(_ item: String) {
+        toolbarButton("More").tap()
+        let button = buttons[item].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+    }
+
+    /// Closes the page open as a sheet over the feed.
+    @MainActor
+    func closeSheet() {
+        buttons["Close"].firstMatch.tap()
+    }
+
+    /// Searches Users for `username` and opens their profile, from the feed.
     @MainActor
     func openProfile(of username: String) {
-        tabBars.buttons["Search"].tap()
+        toolbarButton("Search").tap()
         let field = searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()

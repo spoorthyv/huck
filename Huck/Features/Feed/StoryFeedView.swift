@@ -19,10 +19,9 @@ struct StoryFeedView: View {
     /// The reader's own collections, shown as pills after the feeds.
     @Environment(CollectionsStore.self) private var collectionsStore
 
-    @State private var isNamingNewCollection = false
-    @State private var newCollectionName = ""
-    /// The collection awaiting confirmation of its deletion.
-    @State private var collectionToDelete: StoryCollection?
+    /// The reader's order of the pills, and those taken off the bar.
+    @AppStorage(FeedTabLayout.storageKey) private var tabLayout = FeedTabLayout()
+    @State private var isEditingTabs = false
 
     /// Whether the first page has been loaded. Guards the load `.task`, which
     /// SwiftUI also re-runs when the view reappears after navigating back — a
@@ -35,7 +34,7 @@ struct StoryFeedView: View {
 
     @Environment(\.markTabReselectStop) private var markTabReselectStop
 
-    /// The filters turned on from the options menu, shared by every feed.
+    /// The filters turned on in Settings, shared by every feed.
     @AppStorage(FeedSettings.filtersKey) private var filters = FeedFilters()
 
     /// Per-user recently-viewed record. "Mark Read" records a story here so its
@@ -68,15 +67,16 @@ struct StoryFeedView: View {
         _feed = State(initialValue: .topStories(kind: kind))
     }
 
-    /// The front-page feeds, then the reader's collections.
+    /// The feeds and collections on the bar, in the reader's order.
     private var pills: [FeedPill] {
-        FeedKind.pillOrder.map(FeedPill.init(kind:))
-            + collectionsStore.collections.enumerated().map { FeedPill(collection: $1, index: $0) }
+        FeedPill.arranged(by: tabLayout, collections: collectionsStore.collections).shown
     }
 
-    /// What's on screen: the selection, or Top if it names a collection that's gone.
+    /// What's on screen: the selection, or the first tab if it names a
+    /// collection that's gone or a tab taken off the bar.
     private var tab: FeedTab {
-        pills.contains { $0.tab == selection } ? selection : .topStories
+        let pills = pills
+        return pills.contains { $0.tab == selection } ? selection : pills[0].tab
     }
 
     /// The collection on screen, if it's one.
@@ -109,7 +109,9 @@ struct StoryFeedView: View {
             Group {
                 // The feeds, as Mail's category pills, scrolling with the list
                 // under the large title.
-                PillTabBar(tabs: pills, selection: pillSelection)
+                PillTabBar(tabs: pills, selection: pillSelection) {
+                    isEditingTabs = true
+                }
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .id(Self.pillsRowID)
@@ -215,11 +217,13 @@ struct StoryFeedView: View {
             // feed and its scroll position survive the round trip.
             guard !hasLoaded else { return }
             hasLoaded = true
-            if case .collection = tab {
-                await showSelectedFeed()
-            } else {
+            // The feed made at init is the selection's; the tab on screen
+            // differs if the selection has since left the bar.
+            if case .feed = tab, tab == selection {
                 applyFilters()
                 await feed.loadMore(using: api)
+            } else {
+                await showSelectedFeed()
             }
         }
         .onChange(of: tab) {
@@ -236,52 +240,8 @@ struct StoryFeedView: View {
         .onChange(of: filters) {
             withAnimation { applyFilters() }
         }
-        .toolbarOverflowMenu {
-            Group {
-                // Collections show every story saved to them, so the filters
-                // are offered only on the feeds.
-                if selectedCollection == nil {
-                    ForEach(FeedFilter.toggleable) { filter in
-                        Toggle(isOn: isOn(filter)) {
-                            Label(filter.title, systemImage: filter.systemImage)
-                        }
-                    }
-                }
-                Section {
-                    if collectionsStore.canCreateCollection {
-                        Button("New Collection", systemImage: "folder.badge.plus") {
-                            isNamingNewCollection = true
-                        }
-                    }
-                }
-            }
-            // Icons match their text, not the app's orange tint.
-            .tint(.primary)
-            if let selectedCollection {
-                // A menu icon takes the tint even on a destructive row, so
-                // Delete is tinted red to keep its icon matching its text.
-                Button(role: .destructive) {
-                    collectionToDelete = selectedCollection
-                } label: {
-                    Label("Delete Collection", systemImage: "trash")
-                }
-                .tint(.red)
-            }
-        }
-        // Deleting the collection on screen falls back to Top on its own, as
-        // `tab` no longer finds it.
-        .confirmsCollectionDeletion(of: $collectionToDelete)
-        .alert("New Collection", isPresented: $isNamingNewCollection) {
-            TextField("Name", text: $newCollectionName)
-            Button("Cancel", role: .cancel) { newCollectionName = "" }
-            Button("Create") {
-                if let collection = collectionsStore.createCollection(named: newCollectionName) {
-                    selection = .collection(collection.id)
-                }
-                newCollectionName = ""
-            }
-        } message: {
-            Text("Choose a name for your collection.")
+        .sheet(isPresented: $isEditingTabs) {
+            FeedTabsEditor(selection: $selection)
         }
         .navigationTitle("Hacker News")
         // Says when filters are narrowing the feed, so missing stories are
@@ -358,15 +318,6 @@ struct StoryFeedView: View {
             actionTitle: "Undo"
         ) {
             interactionStore.setHidden(false, for: story.id)
-        }
-    }
-
-    /// A menu toggle's binding for one filter.
-    private func isOn(_ filter: FeedFilter) -> Binding<Bool> {
-        Binding {
-            filters.contains(filter)
-        } set: { isOn in
-            filters.set(filter, isOn: isOn)
         }
     }
 }

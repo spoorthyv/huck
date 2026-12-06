@@ -117,6 +117,32 @@ struct FeedPill: @MainActor PillTab {
     /// Colours the front-page feeds don't use, one per collection.
     private static let collectionColors: [Color] = [.purple, .mint, .cyan, .red]
 
+    /// Every pill there could be: the front-page feeds, then the reader's
+    /// collections.
+    static func all(collections: [StoryCollection]) -> [FeedPill] {
+        FeedKind.pillOrder.map(FeedPill.init(kind:))
+            + collections.enumerated().map { FeedPill(collection: $1, index: $0) }
+    }
+
+    /// The pills arranged by `layout`: those on the bar, in the reader's
+    /// order, and those taken off it. Top stays on the bar if every other
+    /// tab is off it, so the bar is never empty.
+    static func arranged(
+        by layout: FeedTabLayout,
+        collections: [StoryCollection]
+    ) -> (shown: [FeedPill], hidden: [FeedPill]) {
+        let everyPill = all(collections: collections)
+        let arrangement = layout.arrange(everyPill.map(\.tab))
+        func pills(for tabs: [FeedTab]) -> [FeedPill] {
+            tabs.compactMap { tab in everyPill.first { $0.tab == tab } }
+        }
+        let shown = pills(for: arrangement.shown)
+        guard !shown.isEmpty else {
+            return ([FeedPill(kind: .topStories)], pills(for: arrangement.hidden.filter { $0 != .topStories }))
+        }
+        return (shown, pills(for: arrangement.hidden))
+    }
+
     /// A pill is its tab: the binding hands back whichever pill matches.
     nonisolated static func == (lhs: FeedPill, rhs: FeedPill) -> Bool { lhs.tab == rhs.tab }
     nonisolated func hash(into hasher: inout Hasher) { hasher.combine(tab) }

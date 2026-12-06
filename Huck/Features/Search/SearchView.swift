@@ -69,6 +69,7 @@ struct SearchView: View {
                 // dominates the screen.
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar { filterButton }
+                .closesSheet()
                 .sheet(isPresented: $isShowingFilters) {
                     SearchFiltersView(filters: $filters, tab: currentTab)
                 }

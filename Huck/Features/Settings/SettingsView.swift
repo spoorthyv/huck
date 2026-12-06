@@ -11,7 +11,7 @@ import SwiftUI
 /// toggle and the views that read a preference stay in sync on one identifier.
 enum FeedSettings {
     static let displayStoryDomainKey = "feed.displayStoryDomain"
-    /// The `FeedFilters` turned on from a feed's options menu.
+    /// The `FeedFilters` turned on in Settings.
     static let filtersKey = "feed.filters"
 }
 
@@ -28,7 +28,7 @@ enum ReadingSettings {
     static let highlightsNewUsersKey = "reading.highlightsNewUsers"
 }
 
-/// The app's preferences, the Settings tab. It brings its own
+/// The app's preferences, opened from the feed's toolbar. It brings its own
 /// `NavigationStack`; stories opened from Hidden Stories are pushed onto it.
 struct SettingsView: View {
     @Environment(RecentlyViewedStore.self) private var recentlyViewedStore
@@ -39,6 +39,8 @@ struct SettingsView: View {
 
     /// Whether story cells show the link's domain after the title. Defaults on.
     @AppStorage(FeedSettings.displayStoryDomainKey) private var displayStoryDomain = true
+    /// The feeds' filters, of which Hide Read is switched here.
+    @AppStorage(FeedSettings.filtersKey) private var feedFilters = FeedFilters()
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
     @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .small
     @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
@@ -74,37 +76,20 @@ struct SettingsView: View {
         }
     }
 
+    /// Hide Read's switch.
+    private var hidesRead: Binding<Bool> {
+        Binding {
+            feedFilters.contains(.hideRead)
+        } set: { isOn in
+            feedFilters.set(.hideRead, isOn: isOn)
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
                 // Every section takes the theme's row color.
                 Group {
-                    Section("Activity") {
-                        NavigationLink(value: SettingsPage.hiddenStories) {
-                            Label {
-                                Text("Hidden Stories")
-                            } icon: {
-                                SettingsIcon(systemImage: "eye.slash", color: .gray)
-                            }
-                        }
-                        .badge(interactionStore.hiddenIDs.count)
-                        NavigationLink(value: SettingsPage.blockedUsers) {
-                            Label {
-                                Text("Blocked Users")
-                            } icon: {
-                                SettingsIcon(systemImage: "person.slash", color: .red)
-                            }
-                        }
-                        .badge(blockedUsers.usernames.count)
-                        SettingsRow(
-                            title: "Clear Viewing History",
-                            systemImage: "clock.arrow.circlepath",
-                            iconColor: .orange
-                        ) {
-                            isConfirmingClearHistory = true
-                        }
-                    }
-
                     Section("Appearance") {
                         // The badge tracks the selection, so the row reads as the
                         // current theme at a glance.
@@ -123,6 +108,13 @@ struct SettingsView: View {
                     }
 
                     Section {
+                        Toggle(isOn: hidesRead) {
+                            Label {
+                                Text("Hide Read")
+                            } icon: {
+                                SettingsIcon(systemImage: "eye.slash", color: .indigo)
+                            }
+                        }
                         Toggle(isOn: $displayStoryDomain) {
                             Label {
                                 Text("Display Story Domain")
@@ -175,6 +167,32 @@ struct SettingsView: View {
                         Text("Comments")
                     }
 
+                    Section("Activity") {
+                        NavigationLink(value: SettingsPage.hiddenStories) {
+                            Label {
+                                Text("Hidden Stories")
+                            } icon: {
+                                SettingsIcon(systemImage: "eye.slash", color: .gray)
+                            }
+                        }
+                        .badge(interactionStore.hiddenIDs.count)
+                        NavigationLink(value: SettingsPage.blockedUsers) {
+                            Label {
+                                Text("Blocked Users")
+                            } icon: {
+                                SettingsIcon(systemImage: "person.slash", color: .red)
+                            }
+                        }
+                        .badge(blockedUsers.usernames.count)
+                        SettingsRow(
+                            title: "Clear Viewing History",
+                            systemImage: "clock.arrow.circlepath",
+                            iconColor: .orange
+                        ) {
+                            isConfirmingClearHistory = true
+                        }
+                    }
+
                     HackerNewsAccountSection()
 
                     SupportSection()
@@ -201,7 +219,7 @@ struct SettingsView: View {
                         } header: {
                             Text("Developer")
                         } footer: {
-                            Text("Adds a Debug tab with counts of every API request the app makes.")
+                            Text("Adds a Debug button to the feed, with counts of every API request the app makes.")
                         }
 
                         Section {
@@ -246,6 +264,7 @@ struct SettingsView: View {
             .themeTint()
             .themedSwitches()
             .navigationTitle("Settings")
+            .closesSheet()
             .alert("Clear Viewing History?", isPresented: $isConfirmingClearHistory) {
                 Button("Clear", role: .destructive) {
                     recentlyViewedStore.clearHistory()
@@ -529,7 +548,7 @@ private struct SettingsMenuPicker<Option: SettingsMenuOption>: View {
 
 /// The iOS Settings-style icon badge: a colored SF Symbol in a small
 /// rounded-rectangle. Shared by tappable rows and toggle rows.
-private struct SettingsIcon: View {
+struct SettingsIcon: View {
     let systemImage: String
     let color: Color
 

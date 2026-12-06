@@ -25,7 +25,7 @@ final class FixtureRecording: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-HuckRecordFixtures"]
         app.launch()
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.toolbarButton("Search").waitForExistence(timeout: 15))
 
         // The launch warm-up: the main feeds' lists and most of their stories.
         app.pause(20)
@@ -47,8 +47,10 @@ final class FixtureRecording: XCTestCase {
         app.pause(3)
 
         // The signed-out Account page.
-        app.tabBars.buttons["Account"].tap()
+        app.tapMenuItem("Account")
         app.pause(3)
+        app.closeSheet()
+        app.pause(1)
 
         // A profile with a long history: several pages of posts and comments.
         app.openProfile(of: "pg")
@@ -74,7 +76,10 @@ final class FixtureRecording: XCTestCase {
         }
 
         // Story and comment search.
-        app.tabBars.buttons["Search"].tap()
+        // Search afresh, back at its first page.
+        app.closeSheet()
+        app.pause(1)
+        app.toolbarButton("Search").tap()
         let field = app.searchFields.firstMatch
         if field.waitForExistence(timeout: 5) {
             field.tap()
