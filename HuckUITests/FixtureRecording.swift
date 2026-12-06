@@ -57,7 +57,10 @@ final class FixtureRecording: XCTestCase {
         app.pause(5)
 
         // Their public favorites, a news.ycombinator.com page.
-        let favorites = app.buttons["Favorites"]
+        // Not the feed's Favorites pill, under the sheet.
+        let favorites = app.buttons
+            .matching(NSPredicate(format: "label == 'Favorites' AND identifier != 'pillTab'"))
+            .firstMatch
         if favorites.waitForExistence(timeout: 5) {
             favorites.tap()
             app.pause(6)

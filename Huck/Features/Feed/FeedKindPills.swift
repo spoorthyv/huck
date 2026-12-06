@@ -43,25 +43,18 @@ extension FeedKind {
         case .newStories: .teal
         case .askStories: .green
         case .showStories: .blue
-        case .jobStories: .pink
-        }
-    }
-
-    /// A selected pill's exact fill, in place of the one worked out from
-    /// `color`. Jobs takes Mail's Promotions pink as is: worked out, it comes
-    /// out softer, and reads too close to Top's orange.
-    var selectedFill: Color? {
-        switch self {
-        case .jobStories: PillTabColors.mailPromotionsPink
-        default: nil
+        case .jobStories: .purple
         }
     }
 }
 
-/// What the feed's pills can show: one of the front-page feeds, or one of the
-/// reader's own collections.
+/// What the feed's pills can show: one of the front-page feeds, the reader's
+/// favorites, or one of their own collections.
 nonisolated enum FeedTab: Hashable {
     case feed(FeedKind)
+    /// The stories the reader has favorited on Hacker News, which the save
+    /// sheet treats as a collection of its own.
+    case favorites
     case collection(StoryCollection.ID)
 
     static let topStories = FeedTab.feed(.topStories)
@@ -71,10 +64,13 @@ nonisolated enum FeedTab: Hashable {
 /// a feed saved before collections joined the pills still restores.
 extension FeedTab: RawRepresentable {
     private static let collectionPrefix = "collection:"
+    private static let favoritesValue = "favorites"
 
     init?(rawValue: String) {
         if let kind = FeedKind(rawValue: rawValue) {
             self = .feed(kind)
+        } else if rawValue == Self.favoritesValue {
+            self = .favorites
         } else if rawValue.hasPrefix(Self.collectionPrefix),
                   let id = UUID(uuidString: String(rawValue.dropFirst(Self.collectionPrefix.count))) {
             self = .collection(id)
@@ -86,6 +82,7 @@ extension FeedTab: RawRepresentable {
     var rawValue: String {
         switch self {
         case let .feed(kind): kind.rawValue
+        case .favorites: Self.favoritesValue
         case let .collection(id): Self.collectionPrefix + id.uuidString
         }
     }
@@ -104,23 +101,47 @@ struct FeedPill: @MainActor PillTab {
         title = kind.title
         systemImage = kind.systemImage
         color = kind.color
-        selectedFill = kind.selectedFill
     }
 
     init(collection: StoryCollection, index: Int) {
         tab = .collection(collection.id)
         title = "\(collection.name)"
         systemImage = "folder.fill"
-        color = Self.collectionColors[index % Self.collectionColors.count]
+        color = Self.color(forCollectionAt: index)
     }
 
-    /// Colours the front-page feeds don't use, one per collection.
-    private static let collectionColors: [Color] = [.purple, .mint, .cyan, .red]
+    /// Favorites, in Mail's Promotions pink as is: worked out from `.pink`,
+    /// it comes out softer, and reads too close to Top's orange.
+    static let favorites = FeedPill(
+        tab: .favorites,
+        title: "Favorites",
+        systemImage: "heart.fill",
+        color: .pink,
+        selectedFill: PillTabColors.mailPromotionsPink
+    )
 
-    /// Every pill there could be: the front-page feeds, then the reader's
-    /// collections.
+    private init(tab: FeedTab, title: LocalizedStringKey, systemImage: String, color: Color, selectedFill: Color?) {
+        self.tab = tab
+        self.title = title
+        self.systemImage = systemImage
+        self.color = color
+        self.selectedFill = selectedFill
+    }
+
+    /// The color of the collection at `index` among the reader's collections,
+    /// from those the other tabs don't use. Shared with the save sheet, so a
+    /// collection looks the same in both.
+    static func color(forCollectionAt index: Int) -> Color {
+        collectionColors[index % collectionColors.count]
+    }
+
+    private static let collectionColors: [Color] = [.mint, .cyan, .red]
+
+    /// Every pill there could be: the front-page feeds, Favorites, then the
+    /// reader's collections, the order the save sheet lists them in.
     static func all(collections: [StoryCollection]) -> [FeedPill] {
         FeedKind.pillOrder.map(FeedPill.init(kind:))
+            + [.favorites]
             + collections.enumerated().map { FeedPill(collection: $1, index: $0) }
     }
 

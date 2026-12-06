@@ -9,7 +9,8 @@ import Foundation
 /// order, and which they've taken off the bar.
 ///
 /// `RawRepresentable` as a string so it can live in `@AppStorage`. A tab it
-/// doesn't mention, such as a collection made since, is shown after the rest.
+/// doesn't mention, such as a collection made since, takes its default place:
+/// after the tab that comes before it in the default order.
 struct FeedTabLayout: Equatable, RawRepresentable {
     static let storageKey = "feed.tabLayout"
 
@@ -37,7 +38,12 @@ struct FeedTabLayout: Equatable, RawRepresentable {
     /// `available` in the reader's order, split into the tabs on the bar and
     /// those taken off it.
     func arrange(_ available: [FeedTab]) -> (shown: [FeedTab], hidden: [FeedTab]) {
-        let ordered = order.filter(available.contains) + available.filter { !order.contains($0) }
+        var ordered = order.filter(available.contains)
+        for (index, tab) in available.enumerated() where !ordered.contains(tab) {
+            let previous = available[..<index].last { ordered.contains($0) }
+            let position = previous.flatMap { ordered.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+            ordered.insert(tab, at: position)
+        }
         return (ordered.filter { !hidden.contains($0) }, ordered.filter { hidden.contains($0) })
     }
 

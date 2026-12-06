@@ -51,6 +51,10 @@ struct StoryFeedView: View {
     /// The users the reader has blocked, whose stories the feed leaves out.
     @Environment(BlockedUsersStore.self) private var blockedUsers
 
+    /// Whose favorites the Favorites tab shows, and whether there's anyone.
+    @Environment(UserSession.self) private var session
+    @Environment(\.requireLogin) private var requireLogin
+
     /// What the banner over the bottom of the feed is reporting: a story just
     /// hidden, offered back for a few seconds — hiding is a swipe away, and
     /// there's nowhere else to undo it — or a refresh that didn't go through.
@@ -85,6 +89,12 @@ struct StoryFeedView: View {
         return collectionsStore.collections.first { $0.id == id }
     }
 
+    /// Whether the tab on screen is one of the reader's saves, Favorites or a
+    /// collection, which the feed's filters leave whole.
+    private var showsSaves: Bool {
+        if case .feed = tab { false } else { true }
+    }
+
     private var pillSelection: Binding<FeedPill> {
         Binding {
             pills.first { $0.tab == tab } ?? pills[0]
@@ -96,6 +106,7 @@ struct StoryFeedView: View {
     private var searchPrompt: String {
         switch tab {
         case let .feed(kind): String(localized: "Search \(kind.searchName)")
+        case .favorites: String(localized: "Search Favorites")
         case .collection: String(localized: "Search \(selectedCollection?.name ?? "")")
         }
     }
@@ -164,11 +175,30 @@ struct StoryFeedView: View {
                     .themeTint()
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
+            } else if tab == .favorites, !session.isSignedIn {
+                VStack(spacing: 16) {
+                    EmptyFeedView(
+                        title: "Sign In for Favorites",
+                        systemImage: "heart",
+                        description: "Favorites are kept with your Hacker News account."
+                    )
+                    Button("Sign In") {
+                        requireLogin {}
+                    }
+                    .themeTint()
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            } else if tab == .favorites, feed.isEmpty {
+                EmptyFeedView(
+                    title: "No Favorites",
+                    systemImage: "heart",
+                    description: "Tap a story's bookmark and choose Favorites to see it here."
+                )
             } else if selectedCollection != nil, feed.isEmpty {
                 EmptyFeedView(
                     title: "No Stories",
                     systemImage: "folder",
-                    description: "Add stories from a story's “More” menu to see them here."
+                    description: "Tap a story's bookmark and choose this collection to see it here."
                 )
             } else if feed.isSearchEmpty {
                 ContentUnavailableView.search(text: feed.searchText)
@@ -237,6 +267,11 @@ struct StoryFeedView: View {
             guard let old, let new, old.id == new.id, old.storyIDs != new.storyIDs else { return }
             Task { await feed.reload(using: api) }
         }
+        // Signing in or out changes whose favorites there are.
+        .onChange(of: session.username) {
+            guard tab == .favorites else { return }
+            Task { await showSelectedFeed() }
+        }
         .onChange(of: filters) {
             withAnimation { applyFilters() }
         }
@@ -250,9 +285,9 @@ struct StoryFeedView: View {
         .navigationBarTitleDisplayMode(.large)
     }
 
-    /// The filters narrowing the feed, if any. Collections aren't filtered.
+    /// The filters narrowing the feed, if any. Saves aren't filtered.
     private var subtitle: Text {
-        guard selectedCollection == nil, let description = filters.activeDescription else {
+        guard !showsSaves, let description = filters.activeDescription else {
             return Text(verbatim: "")
         }
         return Text(description)
@@ -263,6 +298,12 @@ struct StoryFeedView: View {
     private func showSelectedFeed() async {
         switch tab {
         case let .feed(kind): feed = .topStories(kind: kind)
+        case .favorites:
+            feed = if let username = session.username {
+                .favorites(username: username, in: interactionStore)
+            } else {
+                .fixed([])
+            }
         case let .collection(id): feed = .collection(id, in: collectionsStore)
         }
         applyFilters()
@@ -278,7 +319,8 @@ struct StoryFeedView: View {
         // refreshed. With none, the feed's own read below fails too, and the
         // feed shows the failure in their place.
         guard case let .feed(kind) = tab else {
-            // A collection is read from the device, so there's nothing to fetch.
+            // A collection is read from the device, and Favorites fetches its
+            // pages as it reads them, so there's nothing to fetch first.
             await feed.reload(using: api)
             return
         }
@@ -300,7 +342,7 @@ struct StoryFeedView: View {
     /// stories they've read and hidden, and whom they've blocked.
     private func applyFilters() {
         feed.applyFilters(
-            selectedCollection == nil ? filters : FeedFilters(),
+            showsSaves ? FeedFilters() : filters,
             context: FeedFilterContext(
                 recentlyViewed: recentlyViewedStore,
                 interactions: interactionStore,
@@ -340,7 +382,7 @@ private struct FeedStoryRow: View {
     let onAuthorKnown: (String) -> Void
 
     @Environment(\.upvote) private var upvote
-    @Environment(\.favorite) private var favorite
+    @Environment(\.addToCollection) private var save
     @Environment(RecentlyViewedStore.self) private var recentlyViewedStore
 
     var body: some View {
@@ -385,9 +427,9 @@ private struct FeedStoryRow: View {
                 }
                 .tint(.indigo)
             }
-            // Leading swipe exposes Upvote and Favorite, matching the
-            // comment rows' leading Upvote. Upvote is listed first so a
-            // full swipe triggers it.
+            // Leading swipe exposes Upvote and Save, matching the comment
+            // rows' leading Upvote. Upvote is listed first so a full swipe
+            // triggers it.
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button {
                     upvote(story)
@@ -396,11 +438,11 @@ private struct FeedStoryRow: View {
                 }
                 .tint(.orange)
                 Button {
-                    favorite(story)
+                    save(story)
                 } label: {
-                    Label("Favorite", systemImage: "bookmark")
+                    Label("Save", systemImage: "bookmark")
                 }
-                .tint(.red)
+                .tint(.pink)
             }
             // Long-press shows the same options as the story's toolbar
             // ellipsis, plus Hide — the swipe's action, for anyone who

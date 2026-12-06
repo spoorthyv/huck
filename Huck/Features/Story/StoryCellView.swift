@@ -31,30 +31,14 @@ struct StoryCellView: View {
     /// image, letting its title take the row's full width instead.
     private var showsRowThumbnail: Bool { showsThumbnail && storyData.storyType != .text }
 
-    /// Shared interaction state (drives the upvote arrow's color) and the upvote
-    /// action (handles the login gate and the vote toggle).
-    @Environment(InteractionStore.self) private var interactionStore
-    @Environment(\.upvote) private var upvote
-    @Environment(\.favorite) private var favorite
-
     /// Per-user recently-viewed record: read to grey a seen title, written when
     /// the story is opened.
     @Environment(RecentlyViewedStore.self) private var recentlyViewedStore
 
-    /// Whether to show the link's domain after the title; set in Settings.
-    @AppStorage(FeedSettings.displayStoryDomainKey) private var displayStoryDomain = true
-
     private var storyId: Int { storyData.id }
-
-    private var isUpvoted: Bool { interactionStore.interaction(for: storyId).isUpvoted }
-    private var isFavorited: Bool { interactionStore.interaction(for: storyId).isFavorited }
 
     /// Whether the current user has already opened this story — its title is greyed.
     private var isViewed: Bool { recentlyViewedStore.hasViewed(storyId) }
-
-    /// The fetched score plus any optimistic vote adjustment from the shared store,
-    /// so this row stays in sync with the story's other views.
-    private var displayedScore: Int { storyData.score + interactionStore.scoreDelta(for: storyId) }
 
     /// The gaps in the row at the reader's text size: between the source line
     /// and the title, and between the title block and the action row.
@@ -101,7 +85,9 @@ struct StoryCellView: View {
                     thumbnailButton
                 }
                 VStack(alignment: .leading, spacing: titleSpacing) {
-                    sourceLine
+                    StorySourceLine(story: storyData) {
+                        path.append(ItemNavigation.userProfile(user: storyData.by))
+                    }
                     Group {
                         switch storyData.storyType {
                         case .unknown:
@@ -123,7 +109,9 @@ struct StoryCellView: View {
                     thumbnailButton
                 }
             }
-            actionRow
+            StoryActionRow(story: storyData) {
+                openThread(.textStory(id: storyId), from: $path)
+            }
         }
         // A tap anywhere in the row that isn't one of its buttons — the space
         // around the text, beside the thumbnail, between the actions — opens
@@ -146,126 +134,6 @@ struct StoryCellView: View {
             ))
             .accessibilityHidden(true)
         }
-    }
-
-    /// "author · 2h · example.com" above the title. The author opens their
-    /// profile; the age and the site aren't tappable, so a tap on them is left
-    /// to the row behind, which opens the comments. The site is left out for
-    /// text posts, and when Display Story Domain is off.
-    private var sourceLine: some View {
-        HStack(spacing: 4) {
-            Button {
-                path.append(ItemNavigation.userProfile(user: storyData.by))
-            } label: {
-                Text(storyData.by)
-                    .lineLimit(1)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Posted by \(storyData.by)"))
-            .accessibilityHint(Text("Shows their profile"))
-
-            Group {
-                separatorDot
-                Text(storyData.timestamp.ageString())
-                    .fixedSize()
-                    .accessibilityLabel(Text("Posted \(storyData.timestamp, format: .relative(presentation: .named))"))
-                if displayStoryDomain, let domain = storyData.displayDomain {
-                    separatorDot
-                    Text(domain)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
-            .allowsHitTesting(false)
-        }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-    }
-
-    private var separatorDot: some View {
-        Text(verbatim: "·")
-            .foregroundStyle(.tertiary)
-            .accessibilityHidden(true)
-    }
-
-    /// Points and comments, the counts read to pick a story, kept together on
-    /// the leading side; share and favorite apart on the trailing side.
-    ///
-    /// Counts are abbreviated ("1.9K") and each label is held to one line, so a
-    /// narrow column — the feed beside a thread on an iPhone Duo — can't break
-    /// a number across lines.
-    private var actionRow: some View {
-        HStack {
-            HStack(spacing: 18) {
-                // The arrow turns orange once upvoted; the action handles
-                // login and the toggle.
-                Button {
-                    upvote(storyData)
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.up")
-                            .fontWeight(isUpvoted ? .bold : .regular)
-                            // Bounces as the vote lands — not on the tap
-                            // itself, which may only ask for a login.
-                            .symbolEffect(.bounce.up, value: isUpvoted)
-                        Text(displayedScore, format: .compactCount)
-                            .fontWeight(.medium)
-                            .fixedSize()
-                    }
-                    .foregroundStyle(isUpvoted ? Color.orange : Color.gray)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isUpvoted ? Text("Remove Upvote") : Text("Upvote"))
-                // A plain number: grammar agreement (`inflect:`) costs too
-                // much to redo for every row on every redraw.
-                .accessibilityValue(Text(displayedScore, format: .number))
-
-                Button {
-                    openThread(.textStory(id: storyId), from: $path)
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "bubble")
-                        Text(storyData.commentCount, format: .compactCount)
-                            .fontWeight(.medium)
-                            .fixedSize()
-                    }
-                    .foregroundStyle(.gray)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Comments"))
-                .accessibilityValue(Text(storyData.commentCount, format: .number))
-                .accessibilityIdentifier("story.comments")
-            }
-            .absorbsNearMisses()
-
-            Spacer(minLength: 16)
-
-            HStack(spacing: 22) {
-                // Share the post's Hacker News page via the share sheet.
-                ShareLink(item: storyData.hackerNewsURL) {
-                    Image(systemName: "paperplane")
-                        .foregroundStyle(.gray)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Share"))
-
-                // Saves the post to the reader's favorites. The bookmark
-                // fills once saved; the action handles login and the toggle.
-                Button {
-                    favorite(storyData)
-                } label: {
-                    Image(systemName: isFavorited ? "bookmark.fill" : "bookmark")
-                        .foregroundStyle(isFavorited ? Color.orange : Color.gray)
-                        // Fills in place and bounces as the favorite lands.
-                        .contentTransition(.symbolEffect(.replace))
-                        .symbolEffect(.bounce, value: isFavorited)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isFavorited ? Text("Unfavorite") : Text("Favorite"))
-            }
-            .absorbsNearMisses()
-        }
-        .font(.subheadline)
     }
 
     /// The title, greyed once the story's been opened.
@@ -319,16 +187,6 @@ struct StoryCellView: View {
         case .unknown:
             break
         }
-    }
-}
-
-private extension View {
-    /// A near-miss between two of the buttons in a group does nothing, rather
-    /// than falling through to the row and opening the comments. Only as wide
-    /// as the group, so the space around it still opens them.
-    func absorbsNearMisses() -> some View {
-        contentShape(.rect)
-            .onTapGesture {}
     }
 }
 
