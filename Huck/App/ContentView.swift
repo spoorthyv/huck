@@ -76,7 +76,7 @@ struct ContentView: View {
 
     /// Which side story thumbnails sit on, and how large they are, chosen in
     /// Settings.
-    @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .left
+    @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
 
     /// Debug mode, switched on in Settings. Re-checked against the build, so a

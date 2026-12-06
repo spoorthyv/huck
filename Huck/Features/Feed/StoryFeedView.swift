@@ -11,8 +11,18 @@ import UniformTypeIdentifiers
 
 struct StoryFeedView: View {
     @Environment(\.hackerNews) private var api
-    @State private var feedKind: FeedKind
+    /// The feed or collection chosen from the pills under the title. May name
+    /// a collection since deleted; `tab` is what's actually shown.
+    @Binding var selection: FeedTab
     @State private var feed: StoryFeed
+
+    /// The reader's own collections, shown as pills after the feeds.
+    @Environment(CollectionsStore.self) private var collectionsStore
+
+    @State private var isNamingNewCollection = false
+    @State private var newCollectionName = ""
+    /// The collection awaiting confirmation of its deletion.
+    @State private var collectionToDelete: StoryCollection?
 
     /// Whether the first page has been loaded. Guards the load `.task`, which
     /// SwiftUI also re-runs when the view reappears after navigating back — a
@@ -23,8 +33,6 @@ struct StoryFeedView: View {
     /// Backing text for the search field revealed by pulling the feed down.
     @State private var searchText = ""
 
-    @Environment(\.composeNewPost) private var composeNewPost
-    @Environment(\.openThread) private var openThread
     @Environment(\.markTabReselectStop) private var markTabReselectStop
 
     /// The filters turned on from the options menu, shared by every feed.
@@ -51,18 +59,68 @@ struct StoryFeedView: View {
 
     @Binding var path: NavigationPath
 
-    init(feedKind: FeedKind, path: Binding<NavigationPath>) {
-        _feedKind = State(initialValue: feedKind)
+    init(selection: Binding<FeedTab>, path: Binding<NavigationPath>) {
+        _selection = selection
         _path = path
-        _feed = State(initialValue: .topStories(kind: feedKind))
+        // A collection's feed needs the store from the environment, so it's
+        // swapped in by the first load.
+        let kind = if case let .feed(kind) = selection.wrappedValue { kind } else { FeedKind.topStories }
+        _feed = State(initialValue: .topStories(kind: kind))
     }
+
+    /// The front-page feeds, then the reader's collections.
+    private var pills: [FeedPill] {
+        FeedKind.pillOrder.map(FeedPill.init(kind:))
+            + collectionsStore.collections.enumerated().map { FeedPill(collection: $1, index: $0) }
+    }
+
+    /// What's on screen: the selection, or Top if it names a collection that's gone.
+    private var tab: FeedTab {
+        pills.contains { $0.tab == selection } ? selection : .topStories
+    }
+
+    /// The collection on screen, if it's one.
+    private var selectedCollection: StoryCollection? {
+        guard case let .collection(id) = tab else { return nil }
+        return collectionsStore.collections.first { $0.id == id }
+    }
+
+    private var pillSelection: Binding<FeedPill> {
+        Binding {
+            pills.first { $0.tab == tab } ?? pills[0]
+        } set: { pill in
+            selection = pill.tab
+        }
+    }
+
+    private var searchPrompt: String {
+        switch tab {
+        case let .feed(kind): String(localized: "Search \(kind.searchName)")
+        case .collection: String(localized: "Search \(selectedCollection?.name ?? "")")
+        }
+    }
+
+    /// The pill row's id, which a re-tap of the tab scrolls back to.
+    private static let pillsRowID = "feedPills"
 
     var body: some View {
         List {
             // Rows leave the theme's background showing through.
             Group {
+                // The feeds, as Mail's category pills, scrolling with the list
+                // under the large title.
+                PillTabBar(tabs: pills, selection: pillSelection)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .id(Self.pillsRowID)
                 ForEach(feed.visibleStories) { story in
-                    FeedStoryRow(story: story, path: $path) {
+                    FeedStoryRow(
+                        story: story,
+                        path: $path,
+                        removeFromCollection: selectedCollection.map { collection in
+                            { collectionsStore.removeStory(story.id, from: collection.id) }
+                        }
+                    ) {
                         hide(story)
                     } onAppear: {
                         // As each row appears, warm the details and thumbnails of the
@@ -79,7 +137,7 @@ struct StoryFeedView: View {
         .themedScreenBackground()
         // Re-taps of the tab come back to this feed, never past it, and then
         // scroll it to its first story.
-        .scrollsToTopOnRequest(feed.visibleStories.first?.id)
+        .scrollsToTopOnRequest(Self.pillsRowID)
         .onAppear { markTabReselectStop(depth: path.count) }
         // The reader's filters have hidden everything loaded. Said plainly, with
         // the way back, rather than left as a blank screen.
@@ -104,6 +162,12 @@ struct StoryFeedView: View {
                     .themeTint()
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
+            } else if selectedCollection != nil, feed.isEmpty {
+                EmptyFeedView(
+                    title: "No Stories",
+                    systemImage: "folder",
+                    description: "Add stories from a story's “More” menu to see them here."
+                )
             } else if feed.isSearchEmpty {
                 ContentUnavailableView.search(text: feed.searchText)
             } else if feed.isSearching, feed.visibleStories.isEmpty {
@@ -129,7 +193,7 @@ struct StoryFeedView: View {
         .searchable(
             text: $searchText,
             placement: .navigationBarDrawer(displayMode: .automatic),
-            prompt: "Search \(feedKind.searchName)"
+            prompt: Text(searchPrompt)
         )
         // Matches titles among the feed's own stories — a quick filter, not
         // the Search tab's query of all of Hacker News. Re-run per keystroke;
@@ -151,69 +215,99 @@ struct StoryFeedView: View {
             // feed and its scroll position survive the round trip.
             guard !hasLoaded else { return }
             hasLoaded = true
-            applyFilters()
-            await feed.loadMore(using: api)
-        }
-        .onChange(of: feedKind) {
-            // A real kind change swaps in a fresh feed (a different id source)
-            // and pages it in. Unlike `.task`, `.onChange` never fires on reappear.
-            feed = .topStories(kind: feedKind)
-            applyFilters()
-            // Carries an in-progress search over to the new kind's stories.
-            Task {
-                await feed.search(searchText, using: api)
+            if case .collection = tab {
+                await showSelectedFeed()
+            } else {
+                applyFilters()
                 await feed.loadMore(using: api)
             }
+        }
+        .onChange(of: tab) {
+            // A real change swaps in a fresh feed (a different id source) and
+            // pages it in. Unlike `.task`, `.onChange` never fires on reappear.
+            Task { await showSelectedFeed() }
+        }
+        // The collection on screen gained or lost a story, here or synced in
+        // from another device. Not on switching collections: that's a new feed.
+        .onChange(of: selectedCollection) { old, new in
+            guard let old, let new, old.id == new.id, old.storyIDs != new.storyIDs else { return }
+            Task { await feed.reload(using: api) }
         }
         .onChange(of: filters) {
             withAnimation { applyFilters() }
         }
         .toolbarOverflowMenu {
             Group {
-                Button("New Post", systemImage: "square.and.pencil") {
-                    composeNewPost { openThread(.textStory(id: $0), from: $path) }
-                }
-                Section {
+                // Collections show every story saved to them, so the filters
+                // are offered only on the feeds.
+                if selectedCollection == nil {
                     ForEach(FeedFilter.toggleable) { filter in
                         Toggle(isOn: isOn(filter)) {
                             Label(filter.title, systemImage: filter.systemImage)
                         }
                     }
                 }
+                Section {
+                    if collectionsStore.canCreateCollection {
+                        Button("New Collection", systemImage: "folder.badge.plus") {
+                            isNamingNewCollection = true
+                        }
+                    }
+                }
             }
             // Icons match their text, not the app's orange tint.
             .tint(.primary)
+            if let selectedCollection {
+                // A menu icon takes the tint even on a destructive row, so
+                // Delete is tinted red to keep its icon matching its text.
+                Button(role: .destructive) {
+                    collectionToDelete = selectedCollection
+                } label: {
+                    Label("Delete Collection", systemImage: "trash")
+                }
+                .tint(.red)
+            }
         }
-        .navigationTitle(feedKind.displayName())
+        // Deleting the collection on screen falls back to Top on its own, as
+        // `tab` no longer finds it.
+        .confirmsCollectionDeletion(of: $collectionToDelete)
+        .alert("New Collection", isPresented: $isNamingNewCollection) {
+            TextField("Name", text: $newCollectionName)
+            Button("Cancel", role: .cancel) { newCollectionName = "" }
+            Button("Create") {
+                if let collection = collectionsStore.createCollection(named: newCollectionName) {
+                    selection = .collection(collection.id)
+                }
+                newCollectionName = ""
+            }
+        } message: {
+            Text("Choose a name for your collection.")
+        }
+        .navigationTitle("Hacker News")
         // Says when filters are narrowing the feed, so missing stories are
         // never a mystery.
-        .navigationSubtitle(filters.activeDescription.map { Text($0) } ?? Text(verbatim: ""))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarTitleMenu {
-            Group {
-                Button("Top", systemImage: "arrow.up") {
-                    feedKind = .topStories
-                }
-                Button("Best", systemImage: "trophy") {
-                    feedKind = .bestStories
-                }
-                Button("New", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90") {
-                    feedKind = .newStories
-                }
-                Divider()
-                Button("Ask Hacker News", systemImage: "questionmark.bubble") {
-                    feedKind = .askStories
-                }
-                Button("Show Hacker News", systemImage: "eye") {
-                    feedKind = .showStories
-                }
-                Button("Job Listings", systemImage: "briefcase") {
-                    feedKind = .jobStories
-                }
-            }
-            // Icons match their text, not the app's orange tint.
-            .tint(.primary)
+        .navigationSubtitle(subtitle)
+        .navigationBarTitleDisplayMode(.large)
+    }
+
+    /// The filters narrowing the feed, if any. Collections aren't filtered.
+    private var subtitle: Text {
+        guard selectedCollection == nil, let description = filters.activeDescription else {
+            return Text(verbatim: "")
         }
+        return Text(description)
+    }
+
+    /// Swaps in the feed for the selected pill and loads it, carrying an
+    /// in-progress search over to its stories.
+    private func showSelectedFeed() async {
+        switch tab {
+        case let .feed(kind): feed = .topStories(kind: kind)
+        case let .collection(id): feed = .collection(id, in: collectionsStore)
+        }
+        applyFilters()
+        await feed.search(searchText, using: api)
+        await feed.loadMore(using: api)
     }
 
     /// Pull-to-refresh. The feed's id list is cached for a couple of minutes
@@ -223,8 +317,13 @@ struct StoryFeedView: View {
         // With stories on screen they stay, and the banner says they weren't
         // refreshed. With none, the feed's own read below fails too, and the
         // feed shows the failure in their place.
+        guard case let .feed(kind) = tab else {
+            // A collection is read from the device, so there's nothing to fetch.
+            await feed.reload(using: api)
+            return
+        }
         do {
-            _ = try await api.refreshStoryIds(kind: feedKind)
+            _ = try await api.refreshStoryIds(kind: kind)
             try await feed.refresh(using: api)
         } catch {
             if feed.stories.isEmpty {
@@ -241,7 +340,7 @@ struct StoryFeedView: View {
     /// stories they've read and hidden, and whom they've blocked.
     private func applyFilters() {
         feed.applyFilters(
-            filters,
+            selectedCollection == nil ? filters : FeedFilters(),
             context: FeedFilterContext(
                 recentlyViewed: recentlyViewedStore,
                 interactions: interactionStore,
@@ -282,6 +381,9 @@ struct StoryFeedView: View {
 private struct FeedStoryRow: View {
     let story: StoryModel
     @Binding var path: NavigationPath
+    /// Set when the row is in a collection: its trailing swipe then removes
+    /// it from the collection rather than hiding it.
+    var removeFromCollection: (() -> Void)?
     let hide: () -> Void
     let onAppear: () -> Void
     let onAuthorKnown: (String) -> Void
@@ -302,10 +404,19 @@ private struct FeedStoryRow: View {
             // hides it. Hide is listed first so it's the full-swipe
             // action.
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button(action: hide) {
-                    Label("Hide", systemImage: "eye.slash")
+                if let removeFromCollection {
+                    Button(role: .destructive, action: removeFromCollection) {
+                        Label("Remove", systemImage: "trash")
+                    }
+                    // Explicit, or the inherited tint wins over the
+                    // destructive role's red.
+                    .tint(.red)
+                } else {
+                    Button(action: hide) {
+                        Label("Hide", systemImage: "eye.slash")
+                    }
+                    .tint(.gray)
                 }
-                .tint(.gray)
                 Button {
                     // Toggle read state: recording greys the title (as an
                     // opened story does); removing it marks the story unread.
@@ -336,7 +447,7 @@ private struct FeedStoryRow: View {
                 Button {
                     favorite(story)
                 } label: {
-                    Label("Favorite", systemImage: "heart")
+                    Label("Favorite", systemImage: "bookmark")
                 }
                 .tint(.red)
             }

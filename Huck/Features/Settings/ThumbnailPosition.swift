@@ -13,8 +13,8 @@ import SwiftUI
 /// gets written to `UserDefaults`, as with `AppAppearance`. A value no longer
 /// offered (the retired "auto") falls back to the default.
 enum ThumbnailPosition: String, CaseIterable, Identifiable {
-    /// The default.
     case left
+    /// The default.
     case right
 
     /// The `@AppStorage` key, shared by the Settings picker and the root that
@@ -39,5 +39,5 @@ enum ThumbnailPosition: String, CaseIterable, Identifiable {
 }
 
 extension EnvironmentValues {
-    @Entry var thumbnailPosition = ThumbnailPosition.left
+    @Entry var thumbnailPosition = ThumbnailPosition.right
 }

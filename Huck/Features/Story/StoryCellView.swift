@@ -51,15 +51,15 @@ struct StoryCellView: View {
     /// so this row stays in sync with the story's other views.
     private var displayedScore: Int { storyData.score + interactionStore.scoreDelta(for: storyId) }
 
-    /// The gaps around the byline at the reader's text size: a little tighter
-    /// below it, so it reads as part of the action row rather than the title.
-    @ScaledMetric(relativeTo: .body) private var titleSpacing: CGFloat = 12
-    @ScaledMetric(relativeTo: .body) private var actionsSpacing: CGFloat = 8
+    /// The gaps in the row at the reader's text size: between the source line
+    /// and the title, and between the title block and the action row.
+    @ScaledMetric(relativeTo: .body) private var titleSpacing: CGFloat = 5
+    @ScaledMetric(relativeTo: .body) private var actionsSpacing: CGFloat = 12
 
     /// The margins around a story row, set here rather than by each list so
     /// the row's tap highlight can reach exactly to its edges. Lists take them
     /// as row insets; `StoryList`, a stack, pads its rows by them.
-    static let rowInsets = EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
+    static let rowInsets = EdgeInsets(top: 14, leading: 16, bottom: 12, trailing: 16)
 
     init(model: StoryModel, path: Binding<NavigationPath>) {
         storyData = model
@@ -86,116 +86,43 @@ struct StoryCellView: View {
         }
     }
 
+    /// The source line and title beside the thumbnail, with the action row
+    /// across the full width underneath: points and comments together on the
+    /// leading side, share and favorite on the trailing.
     private var storyRow: some View {
-        HStack {
-            if showsThumbnail, thumbnailPosition == .left {
-                thumbnailButton
-                    // More room than the stack's spacing alone, so the image
-                    // doesn't crowd the title beside it.
-                    .padding(.trailing, 8)
-            }
-            VStack(alignment: .leading, spacing: titleSpacing) {
-                Group {
-                    switch storyData.storyType {
-                    case .unknown:
-                        titleText
-                    case .link, .text:
-                        Button(action: openStory) {
+        VStack(alignment: .leading, spacing: actionsSpacing) {
+            HStack(alignment: .top, spacing: 14) {
+                if showsThumbnail, thumbnailPosition == .left {
+                    thumbnailButton
+                }
+                VStack(alignment: .leading, spacing: titleSpacing) {
+                    sourceLine
+                    Group {
+                        switch storyData.storyType {
+                        case .unknown:
                             titleText
+                        case .link, .text:
+                            Button(action: openStory) {
+                                titleText
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    // Wraps to as many lines as it needs rather than
+                    // truncating to fit the thumbnail's height.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
                 }
-                VStack(alignment: .leading, spacing: actionsSpacing) {
-                    StoryByline(author: storyData.by, timestamp: storyData.timestamp) {
-                        path.append(ItemNavigation.userProfile(user: storyData.by))
-                    }
-                    .font(.subheadline)
-
-                    // Counts are abbreviated ("1.9K") and each label is held to
-                    // one line, so a narrow column — the feed beside a thread on
-                    // an iPhone Duo — can't break a number across lines.
-                    HStack {
-                        // Button to upvote the post. The arrow turns orange once
-                        // upvoted; the action handles login and the toggle.
-                        Button(action: {
-                            upvote(storyData)
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.up")
-                                    .fontWeight(isUpvoted ? .bold : .regular)
-                                    .foregroundColor(isUpvoted ? .orange : .gray)
-                                    // Bounces as the vote lands — not on the tap
-                                    // itself, which may only ask for a login.
-                                    .symbolEffect(.bounce.up, value: isUpvoted)
-                                Text(displayedScore, format: .compactCount)
-                                    .font(.footnote)
-                                    .foregroundStyle(isUpvoted ? .orange : .gray)
-                                    .fixedSize()
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isUpvoted ? Text("Remove Upvote") : Text("Upvote"))
-                        // A plain number: grammar agreement (`inflect:`) costs too
-                        // much to redo for every row on every redraw.
-                        .accessibilityValue(Text(displayedScore, format: .number))
-
-                        // Button to view the comments
-                        Button(action: {
-                            openThread(.textStory(id: storyId), from: $path)
-                        }) {
-                            HStack {
-                                Image(systemName: "bubble")
-                                    .foregroundColor(.gray)
-                                Text(storyData.commentCount, format: .compactCount)
-                                    .font(.footnote)
-                                    .foregroundStyle(.gray)
-                                    .fixedSize()
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Comments"))
-                        .accessibilityValue(Text(storyData.commentCount, format: .number))
-                        .accessibilityIdentifier("story.comments")
-
-                        // Share the post's Hacker News page via the share sheet.
-                        ShareLink(item: storyData.hackerNewsURL) {
-                            Image(systemName: "paperplane")
-                                .foregroundColor(.gray)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Share"))
-
-                        // Favorite the post. The heart fills red once favorited;
-                        // the action handles login and the toggle.
-                        Button(action: {
-                            favorite(storyData)
-                        }) {
-                            Image(systemName: isFavorited ? "heart.fill" : "heart")
-                                .foregroundColor(isFavorited ? .red : .gray)
-                                // Fills in place and bounces as the favorite lands.
-                                .contentTransition(.symbolEffect(.replace))
-                                .symbolEffect(.bounce, value: isFavorited)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isFavorited ? Text("Unfavorite") : Text("Favorite"))
-                    }
-                    // A near-miss between two of the buttons does nothing,
-                    // rather than falling through to the row and opening the
-                    // comments. Only as wide as the buttons, so the space to
-                    // their right still opens them.
-                    .contentShape(.rect)
-                    .onTapGesture {}
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if showsThumbnail, thumbnailPosition == .right {
+                    thumbnailButton
                 }
             }
-            Spacer()
-            if showsThumbnail, thumbnailPosition == .right {
-                thumbnailButton
-            }
+            actionRow
         }
         // A tap anywhere in the row that isn't one of its buttons — the space
-        // around the text, beside the thumbnail, past the actions — opens the
-        // comments, with the row highlighting while pressed. It sits behind
+        // around the text, beside the thumbnail, between the actions — opens
+        // the comments, with the row highlighting while pressed. It sits behind
         // the content, so the buttons in front keep their own taps, and
         // reaches out over the row's insets to its edges. Hidden from
         // VoiceOver, which already has the Comments button.
@@ -216,21 +143,131 @@ struct StoryCellView: View {
         }
     }
 
-    /// The title with the link's domain appended in smaller, secondary text when
-    /// the setting is on. Built as a single `Text` so the domain flows right after
-    /// the title and wraps onto the next line when it doesn't fit.
-    private var titleText: Text {
-        let title = Text(storyData.title)
-            .foregroundStyle(isViewed ? Color.secondary : Color.primary)
+    /// "author · 2h · example.com" above the title. The author opens their
+    /// profile; the age and the site aren't tappable, so a tap on them is left
+    /// to the row behind, which opens the comments. The site is left out for
+    /// text posts, and when Display Story Domain is off.
+    private var sourceLine: some View {
+        HStack(spacing: 4) {
+            Button {
+                path.append(ItemNavigation.userProfile(user: storyData.by))
+            } label: {
+                Text(storyData.by)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Posted by \(storyData.by)"))
+            .accessibilityHint(Text("Shows their profile"))
 
-        guard displayStoryDomain, let domain = storyData.displayDomain else {
-            return title
+            Group {
+                separatorDot
+                Text(storyData.timestamp.ageString())
+                    .fixedSize()
+                    .accessibilityLabel(Text("Posted \(storyData.timestamp, format: .relative(presentation: .named))"))
+                if displayStoryDomain, let domain = storyData.displayDomain {
+                    separatorDot
+                    Text(domain)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .allowsHitTesting(false)
         }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+    }
 
-        let domainText = Text("(\(domain))")
-            .font(.footnote)
-            .foregroundStyle(Color.secondary)
-        return Text("\(title)  \(domainText)")
+    private var separatorDot: some View {
+        Text(verbatim: "·")
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+    }
+
+    /// Points and comments, the counts read to pick a story, kept together on
+    /// the leading side; share and favorite apart on the trailing side.
+    ///
+    /// Counts are abbreviated ("1.9K") and each label is held to one line, so a
+    /// narrow column — the feed beside a thread on an iPhone Duo — can't break
+    /// a number across lines.
+    private var actionRow: some View {
+        HStack {
+            HStack(spacing: 18) {
+                // The arrow turns orange once upvoted; the action handles
+                // login and the toggle.
+                Button {
+                    upvote(storyData)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.up")
+                            .fontWeight(isUpvoted ? .bold : .regular)
+                            // Bounces as the vote lands — not on the tap
+                            // itself, which may only ask for a login.
+                            .symbolEffect(.bounce.up, value: isUpvoted)
+                        Text(displayedScore, format: .compactCount)
+                            .fontWeight(.medium)
+                            .fixedSize()
+                    }
+                    .foregroundStyle(isUpvoted ? Color.orange : Color.gray)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isUpvoted ? Text("Remove Upvote") : Text("Upvote"))
+                // A plain number: grammar agreement (`inflect:`) costs too
+                // much to redo for every row on every redraw.
+                .accessibilityValue(Text(displayedScore, format: .number))
+
+                Button {
+                    openThread(.textStory(id: storyId), from: $path)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "bubble")
+                        Text(storyData.commentCount, format: .compactCount)
+                            .fontWeight(.medium)
+                            .fixedSize()
+                    }
+                    .foregroundStyle(.gray)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Comments"))
+                .accessibilityValue(Text(storyData.commentCount, format: .number))
+                .accessibilityIdentifier("story.comments")
+            }
+            .absorbsNearMisses()
+
+            Spacer(minLength: 16)
+
+            HStack(spacing: 22) {
+                // Share the post's Hacker News page via the share sheet.
+                ShareLink(item: storyData.hackerNewsURL) {
+                    Image(systemName: "paperplane")
+                        .foregroundStyle(.gray)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Share"))
+
+                // Saves the post to the reader's favorites. The bookmark
+                // fills once saved; the action handles login and the toggle.
+                Button {
+                    favorite(storyData)
+                } label: {
+                    Image(systemName: isFavorited ? "bookmark.fill" : "bookmark")
+                        .foregroundStyle(isFavorited ? Color.orange : Color.gray)
+                        // Fills in place and bounces as the favorite lands.
+                        .contentTransition(.symbolEffect(.replace))
+                        .symbolEffect(.bounce, value: isFavorited)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isFavorited ? Text("Unfavorite") : Text("Favorite"))
+            }
+            .absorbsNearMisses()
+        }
+        .font(.subheadline)
+    }
+
+    /// The title, greyed once the story's been opened.
+    private var titleText: Text {
+        Text(storyData.title)
+            .font(.headline)
+            .foregroundStyle(isViewed ? Color.secondary : Color.primary)
     }
 
     /// The thumbnail, navigating to the story just like the title does.
@@ -252,7 +289,12 @@ struct StoryCellView: View {
 
     /// The image thumbnail (or its placeholder while loading / for text posts).
     private func thumbnail(side: CGFloat) -> some View {
-        StoryThumbnailView(status: storyData.thumbnailStatus, size: side)
+        StoryThumbnailView(
+            status: storyData.thumbnailStatus,
+            size: side,
+            height: (side * ThumbnailSize.heightRatio).rounded(),
+            cornerRadius: side * 14 / 100
+        )
     }
 
     /// Navigates to the story: the linked page opens in the in-app Safari
@@ -272,6 +314,16 @@ struct StoryCellView: View {
         case .unknown:
             break
         }
+    }
+}
+
+private extension View {
+    /// A near-miss between two of the buttons in a group does nothing, rather
+    /// than falling through to the row and opening the comments. Only as wide
+    /// as the group, so the space around it still opens them.
+    func absorbsNearMisses() -> some View {
+        contentShape(.rect)
+            .onTapGesture {}
     }
 }
 
