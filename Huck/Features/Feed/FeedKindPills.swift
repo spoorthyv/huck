@@ -43,7 +43,17 @@ extension FeedKind {
         case .newStories: .teal
         case .askStories: .green
         case .showStories: .blue
-        case .jobStories: .brown
+        case .jobStories: .pink
+        }
+    }
+
+    /// A selected pill's exact fill, in place of the one worked out from
+    /// `color`. Jobs takes Mail's Promotions pink as is: worked out, it comes
+    /// out softer, and reads too close to Top's orange.
+    var selectedFill: Color? {
+        switch self {
+        case .jobStories: PillTabColors.mailPromotionsPink
+        default: nil
         }
     }
 }
@@ -87,12 +97,14 @@ struct FeedPill: @MainActor PillTab {
     let title: LocalizedStringKey
     let systemImage: String
     let color: Color
+    var selectedFill: Color?
 
     init(kind: FeedKind) {
         tab = .feed(kind)
         title = kind.title
         systemImage = kind.systemImage
         color = kind.color
+        selectedFill = kind.selectedFill
     }
 
     init(collection: StoryCollection, index: Int) {
@@ -103,7 +115,7 @@ struct FeedPill: @MainActor PillTab {
     }
 
     /// Colours the front-page feeds don't use, one per collection.
-    private static let collectionColors: [Color] = [.pink, .purple, .mint, .cyan, .red]
+    private static let collectionColors: [Color] = [.purple, .mint, .cyan, .red]
 
     /// A pill is its tab: the binding hands back whichever pill matches.
     nonisolated static func == (lhs: FeedPill, rhs: FeedPill) -> Bool { lhs.tab == rhs.tab }

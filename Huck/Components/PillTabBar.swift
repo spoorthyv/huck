@@ -13,8 +13,15 @@ protocol PillTab: Hashable {
     var title: LocalizedStringKey { get }
     /// Always visible in the pill, selected or not.
     var systemImage: String { get }
-    /// The pill's fill color when selected.
+    /// The pill's fill color when selected, as `PillTabColors` adapts it.
     var color: Color { get }
+    /// An exact fill for the selected pill, used as is instead; `nil` to
+    /// work one out from `color`.
+    var selectedFill: Color? { get }
+}
+
+extension PillTab {
+    var selectedFill: Color? { nil }
 }
 
 /// The app's shared tab strip, à la the Mail app's category tabs: each tab is a
@@ -62,7 +69,7 @@ struct PillTabBar<Tab: PillTab>: View {
     private func pill(for tab: Tab, unselectedFill: Color, unselectedSymbol: Color) -> some View {
         let selected = selection == tab
         let fill = selected
-            ? Color(PillTabColors.selectedFill(for: tab.color.resolve(in: environment)))
+            ? tab.selectedFill ?? Color(PillTabColors.selectedFill(for: tab.color.resolve(in: environment)))
             : unselectedFill
         return Button {
             withAnimation(.snappy(duration: 0.3)) { selection = tab }
