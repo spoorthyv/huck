@@ -60,14 +60,13 @@ struct StoryTextView: View {
     /// answers, and the toolbar's compose button opens it.
     @State private var draft = CommentDraft()
 
-    /// The edge the system puts toolbar items on when it gathers them into a
-    /// vertical bar — an iPhone Duo — or `nil` where it doesn't.
-    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
-
-    /// Whether the compose button floats over the thread. Where there's a
-    /// vertical bar it joins the thread's other buttons there instead, as a
-    /// toolbar item, rather than floating as a second set of controls.
-    private var floatsComposeButton: Bool { toolbarVerticalEdge == nil }
+    /// Whether the compose button floats over the thread. Where the system
+    /// gathers toolbar items into a vertical bar — an iPhone Duo — it joins
+    /// the thread's other buttons there instead, as a toolbar item, rather
+    /// than floating as a second set of controls. Kept current by
+    /// `readsVerticalToolbar(into:)`, since the vertical bar's environment
+    /// value only exists on iOS 27.1 and later.
+    @State private var floatsComposeButton = true
 
     /// The reader's comment awaiting confirmation of its deletion.
     @State private var deleteTarget: Comment?
@@ -134,6 +133,7 @@ struct StoryTextView: View {
         // but with its own controls unreachable. Nothing floats at rest when
         // the compose button is in the toolbar.
         .contentMargins(.bottom, floatsComposeButton ? CommentComposer.reservedHeight : 0)
+        .readsVerticalToolbar(into: $floatsComposeButton)
         .navigationBarTitleDisplayMode(.inline)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.y + geometry.contentInsets.top
@@ -602,6 +602,36 @@ extension StoryTextView {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+private extension View {
+    /// Keeps `floatsComposeButton` false while the system gathers toolbar
+    /// items into a vertical bar, and true otherwise. Before iOS 27.1 there's
+    /// no vertical bar to read, so the button always floats.
+    @ViewBuilder
+    func readsVerticalToolbar(into floatsComposeButton: Binding<Bool>) -> some View {
+        if #available(iOS 27.1, *) {
+            modifier(VerticalToolbarReader(floatsComposeButton: floatsComposeButton))
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 27.1, *)
+private struct VerticalToolbarReader: ViewModifier {
+    @Binding var floatsComposeButton: Bool
+
+    /// The edge the system puts toolbar items on when it gathers them into a
+    /// vertical bar — an iPhone Duo — or `nil` where it doesn't.
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: toolbarVerticalEdge == nil, initial: true) { _, floats in
+                floatsComposeButton = floats
+            }
     }
 }
 
