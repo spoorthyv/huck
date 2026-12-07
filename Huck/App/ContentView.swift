@@ -52,6 +52,7 @@ struct ContentView: View {
     /// Which side story thumbnails sit on, and how large they are, chosen in
     /// Settings.
     @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
+    @AppStorage(TitleTapAction.storageKey) private var titleTapAction: TitleTapAction = .link
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
 
     /// How large the category pills draw, chosen in Settings.
@@ -88,6 +89,7 @@ struct ContentView: View {
         // split view rather than from their stacks.
         .environment(\.thumbnailPosition, thumbnailPosition)
         .environment(\.thumbnailSize, thumbnailSize)
+        .environment(\.titleTapAction, titleTapAction)
         .environment(\.pillTabSize, pillTabSize)
         .environment(\.hackerNews, api)
         .environment(session)

@@ -13,6 +13,12 @@ enum FeedSettings {
     static let displayStoryDomainKey = "feed.displayStoryDomain"
     /// The `FeedFilters` turned on in Settings.
     static let filtersKey = "feed.filters"
+    /// Whether the feed's tabs are pages swiped between, rather than tapped
+    /// to with stories that swipe for their actions. Off by default.
+    static let swipesBetweenTabsKey = "feed.swipesBetweenTabs"
+    /// Whether a story's card carries a heart that favorites it, in place of
+    /// the bookmark that opens the save sheet. Off by default.
+    static let showsFavoriteButtonKey = "feed.showsFavoriteButton"
 }
 
 /// Shared `@AppStorage` keys for how comments and posts are read.
@@ -44,7 +50,10 @@ struct SettingsView: View {
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
     @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .default
     @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
+    @AppStorage(TitleTapAction.storageKey) private var titleTapAction: TitleTapAction = .link
     @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .default
+    @AppStorage(FeedSettings.swipesBetweenTabsKey) private var swipesBetweenTabs = false
+    @AppStorage(FeedSettings.showsFavoriteButtonKey) private var showsFavoriteButton = false
 
     @AppStorage(ReadingSettings.formatsCodeKey) private var formatsCode = true
     @AppStorage(ReadingSettings.formatsQuotesKey) private var formatsQuotes = true
@@ -123,6 +132,24 @@ struct SettingsView: View {
                                 SettingsIcon(systemImage: "globe", color: .blue)
                             }
                         }
+                        // Swiping a story then turns the page instead, so its
+                        // actions are left to its long-press menu.
+                        Toggle(isOn: $swipesBetweenTabs) {
+                            Label {
+                                Text("Swipe Between Tabs")
+                            } icon: {
+                                SettingsIcon(systemImage: "arrow.left.and.right", color: .purple)
+                            }
+                        }
+                        // The bookmark's save sheet is then a long press on
+                        // the story, or a swipe, away.
+                        Toggle(isOn: $showsFavoriteButton) {
+                            Label {
+                                Text("Favorite Button on Stories")
+                            } icon: {
+                                SettingsIcon(systemImage: "heart.fill", color: .red)
+                            }
+                        }
                         SettingsMenuPicker(
                             title: "Story Style",
                             systemImage: "rectangle.grid.1x2",
@@ -144,6 +171,13 @@ struct SettingsView: View {
                                 selection: $thumbnailPosition
                             )
                         }
+                        // The thumbnail opens the other.
+                        SettingsMenuPicker(
+                            title: "Title Opens",
+                            systemImage: titleTapAction.systemImage,
+                            color: .blue,
+                            selection: $titleTapAction
+                        )
                     } header: {
                         Text("Feed Appearance")
                     }
@@ -511,6 +545,7 @@ private protocol SettingsMenuOption: Hashable, Identifiable, CaseIterable
 extension AppTheme: @MainActor SettingsMenuOption {}
 extension ThumbnailPosition: @MainActor SettingsMenuOption {}
 extension ThumbnailSize: @MainActor SettingsMenuOption {}
+extension TitleTapAction: @MainActor SettingsMenuOption {}
 extension PillTabSize: @MainActor SettingsMenuOption {}
 extension StoryStyle: @MainActor SettingsMenuOption {}
 

@@ -74,8 +74,12 @@ struct StoryActionRow: View {
     @Environment(CollectionsStore.self) private var collectionsStore
     @Environment(\.upvote) private var upvote
     @Environment(\.addToCollection) private var save
+    @Environment(\.favorite) private var favorite
+    @AppStorage(FeedSettings.showsFavoriteButtonKey) private var showsFavoriteButton = false
 
     private var isUpvoted: Bool { interactionStore.interaction(for: story.id).isUpvoted }
+
+    private var isFavorited: Bool { interactionStore.interaction(for: story.id).isFavorited }
 
     /// Whether the story is in Favorites or any collection.
     private var isSaved: Bool {
@@ -140,25 +144,49 @@ struct StoryActionRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Share"))
 
-                // Opens the save sheet: Favorites and the reader's
-                // collections. The bookmark fills once the post is in any.
-                Button {
-                    save(story)
-                } label: {
-                    Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
-                        .foregroundStyle(isSaved ? Color.orange : Color.gray)
-                        // Fills in place and bounces as the save lands.
-                        .contentTransition(.symbolEffect(.replace))
-                        .symbolEffect(.bounce, value: isSaved)
+                if showsFavoriteButton {
+                    favoriteButton
+                } else {
+                    saveButton
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Save"))
-                .accessibilityValue(isSaved ? Text("Saved") : Text(verbatim: ""))
             }
             .absorbsNearMisses()
         }
         .font(.subheadline)
     }
+
+    /// Opens the save sheet: Favorites and the reader's collections. The
+    /// bookmark fills once the post is in any.
+    private var saveButton: some View {
+        Button {
+            save(story)
+        } label: {
+            Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                .foregroundStyle(isSaved ? Color.orange : Color.gray)
+                // Fills in place and bounces as the save lands.
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.bounce, value: isSaved)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Save"))
+        .accessibilityValue(isSaved ? Text("Saved") : Text(verbatim: ""))
+    }
+
+    /// In the bookmark's place when chosen in Settings: a tap favorites the
+    /// post. The save sheet is then a long press on the story's row.
+    private var favoriteButton: some View {
+        Button {
+            favorite(story)
+        } label: {
+            Image(systemName: isFavorited ? "heart.fill" : "heart")
+                .foregroundStyle(isFavorited ? Color.red : Color.gray)
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.bounce, value: isFavorited)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isFavorited ? Text("Unfavorite") : Text("Favorite"))
+    }
+
 
     private var commentCount: some View {
         HStack(spacing: 5) {
