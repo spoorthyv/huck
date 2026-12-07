@@ -33,6 +33,7 @@ struct StoryFeedView: View {
 
     /// The filters turned on in Settings, shared by every feed.
     @AppStorage(FeedSettings.filtersKey) private var filters = FeedFilters()
+    @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .lines
 
     /// Per-user recently-viewed record. "Mark Read" records a story here so its
     /// title greys in the feed, the same treatment an opened story gets.
@@ -103,8 +104,8 @@ struct StoryFeedView: View {
         }
     }
 
-    /// The pill row's id, which a re-tap of the tab scrolls back to.
-    private static let pillsRowID = "feedPills"
+    /// The large title row's id, which a re-tap of the tab scrolls back to.
+    private static let titleRowID = "feedTitle"
 
     /// How far the feed scrolls before the large title is mostly under the
     /// bar, and the bar's title takes over.
@@ -114,14 +115,18 @@ struct StoryFeedView: View {
         List {
             // Rows leave the theme's background showing through.
             Group {
+                largeTitle
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .id(Self.titleRowID)
                 // The feeds, as Mail's category pills, scrolling with the list
                 // under the large title.
                 PillTabBar(tabs: pills, selection: pillSelection) {
                     isEditingTabs = true
                 }
+                    .padding(.bottom, 4)
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
-                    .id(Self.pillsRowID)
                 ForEach(feed.visibleStories) { story in
                     FeedStoryRow(
                         story: story,
@@ -143,7 +148,14 @@ struct StoryFeedView: View {
             .themedRowBackground(grouped: false)
         }
         .listStyle(.plain)
-        .themedScreenBackground()
+        // Lets the title row be as short as its text.
+        .environment(\.defaultMinListRowHeight, 0)
+        // The soft fade under the bar the system large title had, not the
+        // hard-edged band an inline bar gets.
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        // Cards sit on the grouped background, as the Save To sheet's rows do.
+        .themedScreenBackground(grouped: storyStyle == .cards)
+        .environment(\.storyStyle, storyStyle)
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentOffset.y + geometry.contentInsets.top > Self.largeTitleScrollDistance
         } action: { _, isTitleInBar in
@@ -151,7 +163,7 @@ struct StoryFeedView: View {
         }
         // Re-taps of the tab come back to this feed, never past it, and then
         // scroll it to its first story.
-        .scrollsToTopOnRequest(Self.pillsRowID)
+        .scrollsToTopOnRequest(Self.titleRowID)
         .onAppear { markTabReselectStop(depth: path.count) }
         // The reader's filters have hidden everything loaded. Said plainly, with
         // the way back, rather than left as a blank screen.
@@ -260,11 +272,10 @@ struct StoryFeedView: View {
         .sheet(isPresented: $isEditingTabs) {
             FeedTabsEditor(selection: $selection)
         }
-        .navigationTitle("Hacker News")
-        // Says when filters are narrowing the feed, so missing stories are
-        // never a mystery.
-        .navigationSubtitle(subtitle)
-        .navigationBarTitleDisplayMode(.large)
+        // Names the screen for the back button and VoiceOver; the large title
+        // is the list's first row, so it can sit lower than the system's.
+        .navigationTitle("Feed")
+        .navigationBarTitleDisplayMode(.inline)
         // The title the large one scrolls into sits at the bar's leading edge,
         // where the large title was, rather than centered.
         .toolbar {
@@ -274,7 +285,7 @@ struct StoryFeedView: View {
                     .accessibilityHidden(true)
             }
             ToolbarItem(placement: .topBarLeading) {
-                Text("Hacker News")
+                Text("Feed")
                     .font(.headline)
                     .fixedSize()
                     .opacity(isTitleInBar ? 1 : 0)
@@ -285,12 +296,26 @@ struct StoryFeedView: View {
         }
     }
 
-    /// The filters narrowing the feed, if any. Saves aren't filtered.
-    private var subtitle: Text {
-        guard !showsSaves, let description = filters.activeDescription else {
-            return Text(verbatim: "")
+    /// The large title, drawn as the list's first row so it scrolls with
+    /// the feed and sits a little below the bar. Under it, when filters are
+    /// narrowing the feed, it says how, so missing stories are never a
+    /// mystery. Saves aren't filtered.
+    private var largeTitle: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Feed")
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+            if !showsSaves, let description = filters.activeDescription {
+                Text(description)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
-        return Text(description)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // 4 points lower than the system's large title, which this replaces,
+        // with the same space down to the pills.
+        .padding(.top, 8)
+        .padding(.bottom, 9)
     }
 
     /// Swaps in the feed for the selected pill and loads it.

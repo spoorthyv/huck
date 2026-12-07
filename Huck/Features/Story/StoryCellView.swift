@@ -24,6 +24,8 @@ struct StoryCellView: View {
     /// Thumbnail Position and Thumbnail Size settings.
     @Environment(\.thumbnailPosition) private var thumbnailPosition
     @Environment(\.thumbnailSize) private var thumbnailSize
+    /// Lines or cards, from the Story Style setting; set only by the feed.
+    @Environment(\.storyStyle) private var storyStyle
     private var showsThumbnail: Bool { thumbnailSize.side != nil }
 
     /// Whether this row draws a thumbnail: not when thumbnails are hidden, nor
@@ -50,6 +52,20 @@ struct StoryCellView: View {
     /// as row insets; `StoryList`, a stack, pads its rows by them.
     static let rowInsets = EdgeInsets(top: 14, leading: 16, bottom: 12, trailing: 16)
 
+    /// In the card style, the margins from a card's edge to the story inside,
+    /// and the card's corner radius.
+    static let cardContentInsets = EdgeInsets(top: 16, leading: 16, bottom: 14, trailing: 16)
+    static let cardCornerRadius: CGFloat = 23
+    /// The row insets around a card: 12 points in from the screen's sides,
+    /// with half the 10-point gap between cards above and below.
+    static let cardRowInsets = EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12)
+
+    /// The margins from the row's tappable edge to its content: the list
+    /// row's in the line style, the card's in the card style.
+    private var contentInsets: EdgeInsets {
+        storyStyle == .cards ? Self.cardContentInsets : Self.rowInsets
+    }
+
     init(model: StoryModel, path: Binding<NavigationPath>) {
         storyData = model
         _path = path
@@ -67,9 +83,9 @@ struct StoryCellView: View {
                 storyRow
             }
         }
+        .storyCard(isCard: storyStyle == .cards)
         // Keyed on whether thumbnails show, so turning them back on loads the
         // ones skipped while they were hidden.
-        .listRowInsets(Self.rowInsets)
         .task(id: showsThumbnail) {
             await storyData.fetchData(using: api, loadsThumbnail: showsThumbnail)
         }
@@ -127,10 +143,10 @@ struct StoryCellView: View {
             }
             .buttonStyle(RowHighlightButtonStyle())
             .padding(EdgeInsets(
-                top: -Self.rowInsets.top,
-                leading: -Self.rowInsets.leading,
-                bottom: -Self.rowInsets.bottom,
-                trailing: -Self.rowInsets.trailing
+                top: -contentInsets.top,
+                leading: -contentInsets.leading,
+                bottom: -contentInsets.bottom,
+                trailing: -contentInsets.trailing
             ))
             .accessibilityHidden(true)
         }
@@ -247,5 +263,28 @@ private struct FailedStoryRow: View {
             .accessibilityLabel(Text("Try Again"))
         }
         .padding(.vertical, 8)
+    }
+}
+
+private extension View {
+    /// Lays a story row out as a list row divided by lines, or, in the card
+    /// style, as a rounded card in the grouped row color, the Save To sheet's,
+    /// inset from the screen's sides. The card is the row's content rather
+    /// than its background, so it slides with a swipe, and it clips the row's
+    /// tap highlight to its corners.
+    @ViewBuilder
+    func storyCard(isCard: Bool) -> some View {
+        if isCard {
+            let shape = RoundedRectangle(cornerRadius: StoryCellView.cardCornerRadius, style: .continuous)
+            padding(StoryCellView.cardContentInsets)
+                .background(shape.fill(.themeGroupedRowBackground))
+                .clipShape(shape)
+                .contentShape(.contextMenuPreview, shape)
+                .listRowInsets(StoryCellView.cardRowInsets)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+        } else {
+            listRowInsets(StoryCellView.rowInsets)
+        }
     }
 }

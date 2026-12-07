@@ -44,6 +44,7 @@ struct SettingsView: View {
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
     @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .small
     @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
+    @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .lines
 
     @AppStorage(ReadingSettings.formatsCodeKey) private var formatsCode = true
     @AppStorage(ReadingSettings.formatsQuotesKey) private var formatsQuotes = true
@@ -122,6 +123,12 @@ struct SettingsView: View {
                                 SettingsIcon(systemImage: "globe", color: .blue)
                             }
                         }
+                        SettingsMenuPicker(
+                            title: "Story Style",
+                            systemImage: "rectangle.grid.1x2",
+                            color: .pink,
+                            selection: $storyStyle
+                        )
                         SettingsMenuPicker(
                             title: "Thumbnail Size",
                             systemImage: "photo",
@@ -505,6 +512,7 @@ extension AppTheme: @MainActor SettingsMenuOption {}
 extension ThumbnailPosition: @MainActor SettingsMenuOption {}
 extension ThumbnailSize: @MainActor SettingsMenuOption {}
 extension PillTabSize: @MainActor SettingsMenuOption {}
+extension StoryStyle: @MainActor SettingsMenuOption {}
 
 /// A settings row that picks one of several options from a menu. The row shows
 /// just the chosen option's title; each option's icon appears only in the menu.
