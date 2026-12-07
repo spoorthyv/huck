@@ -92,7 +92,7 @@ enum PillTabSize: String, CaseIterable, Identifiable {
     func minWidth(selected: Bool) -> CGFloat? {
         switch self {
         case .small: nil
-        case .medium: selected ? 150 : 60
+        case .medium: selected ? 116 : 60
         }
     }
 }
