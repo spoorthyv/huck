@@ -42,9 +42,9 @@ struct SettingsView: View {
     /// The feeds' filters, of which Hide Read is switched here.
     @AppStorage(FeedSettings.filtersKey) private var feedFilters = FeedFilters()
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
-    @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .small
+    @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .default
     @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
-    @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .lines
+    @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .default
 
     @AppStorage(ReadingSettings.formatsCodeKey) private var formatsCode = true
     @AppStorage(ReadingSettings.formatsQuotesKey) private var formatsQuotes = true

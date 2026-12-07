@@ -55,7 +55,7 @@ struct ContentView: View {
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
 
     /// How large the category pills draw, chosen in Settings.
-    @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .small
+    @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .default
 
     init(api: any HackerNewsService) {
         self.api = api

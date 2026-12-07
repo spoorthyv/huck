@@ -11,11 +11,16 @@ import SwiftUI
 /// Raw values are spelled out rather than left implicit because they're what
 /// gets written to `UserDefaults`, as with `ThumbnailSize`.
 enum PillTabSize: String, CaseIterable, Identifiable {
-    /// The default: compact pills with a subheadline label.
+    /// Compact pills with a subheadline label.
     case small
-    /// Sized after the Mail app's category tabs: a body-size label in a
-    /// 38-point pill, with fixed-width pills for the tabs not selected.
+    /// The default. Sized after the Mail app's category tabs: a body-size
+    /// label in a 38-point pill, with fixed-width pills for the tabs not
+    /// selected.
     case medium
+
+    /// The size until the reader picks one, shared by every reader of the
+    /// setting so they can't disagree.
+    nonisolated static let `default` = PillTabSize.medium
 
     /// The `@AppStorage` key, shared by the Settings picker and the root that
     /// applies the choice.
@@ -93,5 +98,5 @@ enum PillTabSize: String, CaseIterable, Identifiable {
 }
 
 extension EnvironmentValues {
-    @Entry var pillTabSize = PillTabSize.small
+    @Entry var pillTabSize = PillTabSize.default
 }

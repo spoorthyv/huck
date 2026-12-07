@@ -33,7 +33,7 @@ struct StoryFeedView: View {
 
     /// The filters turned on in Settings, shared by every feed.
     @AppStorage(FeedSettings.filtersKey) private var filters = FeedFilters()
-    @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .lines
+    @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .default
 
     /// Per-user recently-viewed record. "Mark Read" records a story here so its
     /// title greys in the feed, the same treatment an opened story gets.
@@ -274,7 +274,7 @@ struct StoryFeedView: View {
         }
         // Names the screen for the back button and VoiceOver; the large title
         // is the list's first row, so it can sit lower than the system's.
-        .navigationTitle("Feed")
+        .navigationTitle("Huck")
         .navigationBarTitleDisplayMode(.inline)
         // The title the large one scrolls into sits at the bar's leading edge,
         // where the large title was, rather than centered.
@@ -285,7 +285,7 @@ struct StoryFeedView: View {
                     .accessibilityHidden(true)
             }
             ToolbarItem(placement: .topBarLeading) {
-                Text("Feed")
+                Text("Huck")
                     .font(.headline)
                     .fixedSize()
                     .opacity(isTitleInBar ? 1 : 0)
@@ -302,7 +302,7 @@ struct StoryFeedView: View {
     /// mystery. Saves aren't filtered.
     private var largeTitle: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Feed")
+            Text("Huck")
                 .font(.largeTitle.bold())
                 .accessibilityAddTraits(.isHeader)
             if !showsSaves, let description = filters.activeDescription {

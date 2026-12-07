@@ -57,8 +57,8 @@ struct StoryCellView: View {
     static let cardContentInsets = EdgeInsets(top: 16, leading: 16, bottom: 14, trailing: 16)
     static let cardCornerRadius: CGFloat = 23
     /// The row insets around a card: 12 points in from the screen's sides,
-    /// with half the 10-point gap between cards above and below.
-    static let cardRowInsets = EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12)
+    /// with half the 8-point gap between cards above and below.
+    static let cardRowInsets = EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)
 
     /// The margins from the row's tappable edge to its content: the list
     /// row's in the line style, the card's in the card style.
