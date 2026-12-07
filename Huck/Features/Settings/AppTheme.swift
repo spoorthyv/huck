@@ -66,9 +66,10 @@ private extension Theme.Surfaces {
     /// A slate grey with a little blue in it, each surface a step lighter than
     /// the one it sits on.
     static let coolGrey = Theme.Surfaces(
-        background: Color(red: 0.133, green: 0.145, blue: 0.180),
+        // #20232C, plain and grouped alike.
+        background: Color(red: 32 / 255, green: 35 / 255, blue: 44 / 255),
         secondaryBackground: Color(red: 0.173, green: 0.184, blue: 0.227),
-        groupedBackground: Color(red: 0.133, green: 0.145, blue: 0.180),
+        groupedBackground: Color(red: 32 / 255, green: 35 / 255, blue: 44 / 255),
         groupedRowBackground: Color(red: 0.173, green: 0.184, blue: 0.227)
     )
 }

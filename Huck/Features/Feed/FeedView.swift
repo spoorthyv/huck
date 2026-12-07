@@ -89,9 +89,26 @@ private struct FeedMenu: View {
     /// setting left on while developing never shows in a release build.
     @AppStorage(DebugMode.enabledKey) private var isDebugModeEnabled = false
 
+    /// The feeds' filters, of which Hide Read is switched here as well as in
+    /// Settings.
+    @AppStorage(FeedSettings.filtersKey) private var feedFilters = FeedFilters()
+
+    private var hidesRead: Binding<Bool> {
+        Binding {
+            feedFilters.contains(.hideRead)
+        } set: { isOn in
+            feedFilters.set(.hideRead, isOn: isOn)
+        }
+    }
+
     var body: some View {
         Button("New Post", systemImage: "square.and.pencil") {
             composeNewPost { openThread(.textStory(id: $0), from: $path) }
+        }
+        // A checkmark when on. The feed reacts to the shared filters, so it
+        // updates as the menu closes.
+        Section {
+            Toggle("Hide Read", systemImage: "eye.slash", isOn: hidesRead)
         }
         Section {
             Button("Account", systemImage: "person.crop.circle") { sheet = .account }
