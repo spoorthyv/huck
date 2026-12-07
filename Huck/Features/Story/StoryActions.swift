@@ -37,8 +37,9 @@ struct FavoriteCommentAction {
     func callAsFunction(id: Int) { handler(id) }
 }
 
-/// Presents the collection picker for a story. Collections belong to the
-/// device, not an HN account, so there's no login gate. The sheet is owned by
+/// Presents the save sheet for a story: Favorites, then the reader's
+/// collections. Collections belong to the device, not an HN account, so
+/// there's no login gate; the sheet asks for one only to favorite. It's owned by
 /// `storyActionsEnabled()`
 /// rather than the caller because the usual caller is a menu row, and a menu
 /// is gone by the time a sheet attached to it would present.
@@ -87,8 +88,10 @@ private struct StoryActionsModifier: ViewModifier {
     @Environment(InteractionStore.self) private var store
     @Environment(UserSession.self) private var session
     @State private var isPresentingLogin = false
-    /// The story whose collection picker is showing, if any.
+    /// The story whose save sheet is showing, if any.
     @State private var collectionStory: StoryModel?
+    /// Whether the save sheet asked to sign in, which waits for it to close.
+    @State private var signsInAfterSaving = false
     @State private var isComposingPost = false
     /// A vote or favorite Hacker News didn't accept, for the alert that says so.
     @State private var failure: ActionFailure?
@@ -131,8 +134,16 @@ private struct StoryActionsModifier: ViewModifier {
             .sheet(isPresented: $isPresentingLogin) {
                 LoginView()
             }
-            .sheet(item: $collectionStory) { story in
-                AddToCollectionView(story: story)
+            .sheet(item: $collectionStory) {
+                if signsInAfterSaving {
+                    signsInAfterSaving = false
+                    isPresentingLogin = true
+                }
+            } content: { story in
+                AddToCollectionView(story: story) {
+                    signsInAfterSaving = true
+                    collectionStory = nil
+                }
             }
             .fullScreenCover(isPresented: $isComposingPost) {
                 SubmissionView(onPosted: openPost)

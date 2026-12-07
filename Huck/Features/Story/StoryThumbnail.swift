@@ -13,6 +13,10 @@ import SwiftUI
 struct StoryThumbnailView: View {
     let status: ThumbnailType
     var size: CGFloat = 70
+    /// The height, when it isn't square.
+    var height: CGFloat?
+    /// The corner radius, when it isn't the proportional default.
+    var cornerRadius: CGFloat?
 
     var body: some View {
         ZStack {
@@ -39,8 +43,8 @@ struct StoryThumbnailView: View {
                     .foregroundStyle(Color(.systemFill))
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: size, height: height ?? size)
         // Rounded in proportion, so every size has the same shape.
-        .clipShape(.rect(cornerRadius: size * 15 / 70))
+        .clipShape(.rect(cornerRadius: cornerRadius ?? size * 15 / 70))
     }
 }

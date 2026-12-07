@@ -25,7 +25,7 @@ final class ProfileScrollTests: XCTestCase {
     @MainActor
     func testHoldingAtThePinPointDoesNotFreeze() {
         let app = XCUIApplication.launchedWithFixtures()
-        app.tabBars.buttons["Account"].tap()
+        app.tapMenuItem("Account")
 
         // The signed-out page offers only Recently Viewed; a profile, Posts.
         let recentlyViewed = app.pillTab("Recently viewed")
@@ -46,10 +46,10 @@ final class ProfileScrollTests: XCTestCase {
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1)
         }
 
-        // A frozen main thread can't switch tabs.
-        app.tabBars.buttons["Feed"].tap()
+        // A frozen main thread can't close the page.
+        app.closeSheet()
         XCTAssertTrue(
-            app.tabBars.buttons["Feed"].wait(for: \.isSelected, toEqual: true, timeout: 5),
+            app.navigationBars["Account"].wait(for: \.exists, toEqual: false, timeout: 5),
             "The app stopped responding after holding a scroll at the tab bar's pin point."
         )
     }

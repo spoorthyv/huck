@@ -38,34 +38,9 @@ struct ContentView: View {
     /// leave their posts out, and by Settings, where they're unblocked.
     @State private var blockedUsersStore = BlockedUsersStore()
 
-    /// The query driving the search tab. Held here, at the tab view, so the
-    /// search tab can adopt the system's separated search-button appearance.
-    @State private var searchText = ""
-
     @Environment(\.scenePhase) private var scenePhase
 
-    /// The tab on screen, kept in scene storage so the app reopens where it
-    /// was left.
-    @SceneStorage("selectedTab") private var selectedTab = AppTab.feed
-
-    /// Taps on each tab's item made while it was already selected, handed to
-    /// the tab as `tabReselections`.
-    @State private var reselections: [AppTab: Int] = [:]
-
-    /// The tab view's selection. The tab view sets it again when the selected
-    /// tab's item is tapped, which is how a re-tap is told from a switch.
-    private var tabSelection: Binding<AppTab> {
-        Binding {
-            selectedTab
-        } set: { tab in
-            if tab == selectedTab {
-                reselections[tab, default: 0] += 1
-            }
-            selectedTab = tab
-        }
-    }
-
-    /// Links opened from outside the app, which the Feed tab opens.
+    /// Links opened from outside the app, which the feed opens.
     @State private var linkRouter = LinkRouter.shared
 
     /// The theme, chosen in Settings. Applied here at the root of the window's
@@ -76,15 +51,12 @@ struct ContentView: View {
 
     /// Which side story thumbnails sit on, and how large they are, chosen in
     /// Settings.
-    @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .left
+    @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
+    @AppStorage(TitleTapAction.storageKey) private var titleTapAction: TitleTapAction = .link
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
 
-    /// Debug mode, switched on in Settings. Re-checked against the build, so a
-    /// setting left on while developing never shows the tab in a release build.
-    @AppStorage(DebugMode.enabledKey) private var isDebugModeEnabled = false
-    private var showsDebugTab: Bool {
-        isDebugModeEnabled && DebugMode.isAvailable
-    }
+    /// How large the category pills draw, chosen in Settings.
+    @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .default
 
     init(api: any HackerNewsService) {
         self.api = api
@@ -100,60 +72,25 @@ struct ContentView: View {
     }
 
     var body: some View {
-        TabView(selection: tabSelection) {
-            // These two are split views, which the system doesn't take back
-            // to their first page on a re-tap, as it does a navigation stack.
-            // They're told of the re-tap and do it themselves.
-            Tab("Feed", systemImage: "newspaper.fill", value: .feed) {
-                FeedView()
-                    .tint(.primary)
-                    .environment(\.tabReselections, reselections[.feed, default: 0])
-            }
-            Tab("Account", systemImage: "person.circle", value: .account) {
-                AccountView()
-                    .tint(.primary)
-                    .environment(\.tabReselections, reselections[.account, default: 0])
-            }
-            Tab("Settings", systemImage: "gearshape", value: .settings) {
-                SettingsView()
-                    .tint(.primary)
-            }
-            if showsDebugTab {
-                Tab("Debug", systemImage: "ladybug", value: .debug) {
-                    DebugView()
-                        .tint(.primary)
-                }
-            }
-            // The search field is declared inside this tab, not on the tab view:
-            // a `searchable` outside the `TabView` propagates into every tab and
-            // puts a search bar in each one's navigation bar. `SearchView`
-            // brings its own navigation stack, since opening a result has to
-            // push within search rather than into another tab's stack.
-            Tab(value: .search, role: .search) {
-                SearchView(searchText: $searchText)
-                    .tint(.primary)
-            }
-        }
-        // A bottom tab bar on iPhone; at regular widths (iPad, an unfolded
-        // iPhone Duo) a top tab bar that can expand into a sidebar.
-        .tabViewStyle(.sidebarAdaptable)
-        .tabViewSearchActivation(.searchTabSelection)
-        // The theme's accent is the tab bar's selection color. Each tab's
-        // content is tinted primary instead, because that's what its
+        // One screen, the feed: Search, the account and Settings open from
+        // its toolbar. Its content is tinted primary, as that's what its
         // navigation chrome follows: toolbar buttons, and the buttons of any
         // alert shown inside it. Alerts read the tint at their navigation
         // stack, not where they're declared, so this is the only level a
-        // neutral Cancel can be set from — and it matches iOS's monochrome
+        // neutral Cancel can be set from, and it matches iOS's monochrome
         // Liquid Glass bars. Content that should take the accent (links,
         // toggles) is tinted where it's drawn.
-        .themeTint()
-        .preferredColorScheme(appTheme.theme.colorScheme)
+        FeedView()
+            .tint(.primary)
+            .preferredColorScheme(appTheme.theme.colorScheme)
         .environment(\.theme, appTheme.theme)
         // Read once here rather than in every story row, and applied at the
         // root, as split view columns take their environment from above the
         // split view rather than from their stacks.
         .environment(\.thumbnailPosition, thumbnailPosition)
         .environment(\.thumbnailSize, thumbnailSize)
+        .environment(\.titleTapAction, titleTapAction)
+        .environment(\.pillTabSize, pillTabSize)
         .environment(\.hackerNews, api)
         .environment(session)
         .environment(interactionStore)
@@ -166,16 +103,6 @@ struct ContentView: View {
         // there's nothing in Huck to show for it.
         .onOpenURL { url in
             linkRouter.open(url)
-        }
-        // A link from outside opens in the Feed tab's navigation, which takes
-        // it from the router.
-        .onChange(of: linkRouter.pending) { _, pending in
-            if pending != nil { selectedTab = .feed }
-        }
-        // The Debug tab going away once it's switched off leaves the reader
-        // on the feed.
-        .onChange(of: showsDebugTab) { _, shows in
-            if !shows, selectedTab == .debug { selectedTab = .feed }
         }
         // Launch.
         .task {
@@ -222,13 +149,4 @@ struct ContentView: View {
 
 #Preview {
     ContentView(api: HackerNewsAPI.live)
-}
-
-/// The app's tabs. Stored by name in scene storage, so don't rename them.
-enum AppTab: String {
-    case feed
-    case account
-    case settings
-    case debug
-    case search
 }

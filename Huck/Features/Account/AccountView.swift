@@ -24,7 +24,8 @@ struct AccountView: View {
         // actions that work without an account, and offers its own login sheet.
         // Side by side when there's room: the profile on the left, the thread of
         // a post or comment opened from it on the right.
-        ThreadSplitNavigation(restorationID: "account", path: $path) {
+        // Not restored: opened as a sheet, it starts at the profile each time.
+        ThreadSplitNavigation(restorationID: nil, path: $path) {
             UserView(
                 username: session.username,
                 path: $path,
@@ -38,6 +39,7 @@ struct AccountView: View {
             .toolbarOverflowMenu {
                 accountMenu
             }
+            .closesSheet()
         }
         .sheet(isPresented: $showingLogin) {
             LoginView()

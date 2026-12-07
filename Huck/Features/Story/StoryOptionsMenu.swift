@@ -13,11 +13,7 @@ import UIKit
 struct StoryOptions: View {
     let story: StoryModel
 
-    @Environment(InteractionStore.self) private var interactionStore
-    @Environment(\.favorite) private var favorite
-    @Environment(\.addToCollection) private var addToCollection
-
-    private var isFavorited: Bool { interactionStore.interaction(for: story.id).isFavorited }
+    @Environment(\.addToCollection) private var save
 
     var body: some View {
         // Copy actions. A link post has two distinct URLs — the article and the
@@ -47,19 +43,12 @@ struct StoryOptions: View {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
         }
+        // Favorites and the reader's collections, in the save sheet.
         Section {
             Button {
-                favorite(story)
+                save(story)
             } label: {
-                Label(
-                    isFavorited ? "Unfavorite" : "Favorite",
-                    systemImage: isFavorited ? "heart.slash" : "heart"
-                )
-            }
-            Button {
-                addToCollection(story)
-            } label: {
-                Label("Add to...", systemImage: "plus.rectangle.on.rectangle")
+                Label("Save…", systemImage: "bookmark")
             }
         }
         // Reporting the story, or never seeing its author again.

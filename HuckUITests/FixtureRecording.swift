@@ -25,7 +25,7 @@ final class FixtureRecording: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-HuckRecordFixtures"]
         app.launch()
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.toolbarButton("Search").waitForExistence(timeout: 15))
 
         // The launch warm-up: the main feeds' lists and most of their stories.
         app.pause(20)
@@ -47,15 +47,20 @@ final class FixtureRecording: XCTestCase {
         app.pause(3)
 
         // The signed-out Account page.
-        app.tabBars.buttons["Account"].tap()
+        app.tapMenuItem("Account")
         app.pause(3)
+        app.closeSheet()
+        app.pause(1)
 
         // A profile with a long history: several pages of posts and comments.
         app.openProfile(of: "pg")
         app.pause(5)
 
         // Their public favorites, a news.ycombinator.com page.
-        let favorites = app.buttons["Favorites"]
+        // Not the feed's Favorites pill, under the sheet.
+        let favorites = app.buttons
+            .matching(NSPredicate(format: "label == 'Favorites' AND identifier != 'pillTab'"))
+            .firstMatch
         if favorites.waitForExistence(timeout: 5) {
             favorites.tap()
             app.pause(6)
@@ -74,7 +79,10 @@ final class FixtureRecording: XCTestCase {
         }
 
         // Story and comment search.
-        app.tabBars.buttons["Search"].tap()
+        // Search afresh, back at its first page.
+        app.closeSheet()
+        app.pause(1)
+        app.toolbarButton("Search").tap()
         let field = app.searchFields.firstMatch
         if field.waitForExistence(timeout: 5) {
             field.tap()

@@ -7,279 +7,136 @@
 
 import SwiftUI
 
+/// The app's one screen: the feed, with Search in its toolbar and New Post,
+/// the account and Settings in its ••• menu. Each opens as a sheet.
 struct FeedView: View {
     @State private var path = NavigationPath()
 
+    /// The feed or collection on screen, picked from the pills under the title.
+    /// Kept in scene storage so the app reopens on the one it was left on.
+    @SceneStorage("feed.kind") private var feedTab = FeedTab.topStories
+
+    /// The page open over the feed, if any.
+    @State private var sheet: FeedSheet?
+
+    /// The search sheet's query, kept between visits.
+    @State private var searchText = ""
+
+    /// Links opened from outside the app, which open in the feed.
+    @Environment(LinkRouter.self) private var linkRouter
+
     var body: some View {
-        // Side by side when there's room: feeds on the left, the comments of
-        // the story opened from them on the right.
-        ThreadSplitNavigation(restorationID: "feed", path: $path, opensRoutedLinks: true) {
-            VStack {
-                List {
-                    // Every section takes the theme's row color.
-                    Group {
-                        Section(header: Text("Feeds")) {
-                            TopStoriesRow()
-                                .id(Self.topRowID)
-                        }
-                        .headerProminence(.increased)
-                        // The other front-page rankings, in their own group as plain
-                        // rows: only Top Stories, the default way in, is highlighted.
-                        Section {
-                            FeedRow("Best", systemImage: "trophy.fill", feed: .bestStories)
-                            FeedRow("New", systemImage: "clock.fill", feed: .newStories)
-                        }
-                        .listSectionSpacing(.custom(14))
-                        Section {
-                            FeedRow("Ask", systemImage: "questionmark.message.fill", feed: .askStories)
-                            FeedRow("Show", systemImage: "eye.fill", feed: .showStories)
-                            FeedRow("Jobs", systemImage: "briefcase.fill", feed: .jobStories)
-                        }
-                        .listSectionSpacing(.custom(14))
-                        HuckCollectionsSection(path: $path)
-                        CollectionsSection(path: $path)
+        // Side by side when there's room: the feed on the left, the comments of
+        // the story opened from it on the right. Restored under a new ID, as
+        // paths saved by the old home page could start with a pushed feed.
+        ThreadSplitNavigation(restorationID: "feedRoot", path: $path, opensRoutedLinks: true) {
+            StoryFeedView(selection: $feedTab, path: $path)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Search", systemImage: "magnifyingglass") { sheet = .search }
                     }
-                    .themedRowBackground()
                 }
-                .themedScreenBackground(grouped: true)
-                .sidebarColumnBackground()
-                .scrollsToTopOnRequest(Self.topRowID)
-            }
-            .navigationTitle("Hacker News")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NewPostButton(path: $path)
+                .toolbarOverflowMenu {
+                    FeedMenu(path: $path, sheet: $sheet)
+                        // Icons match their text, not the app's orange tint.
+                        .tint(.primary)
                 }
-            }
-            .navigationDestination(for: FeedKind.self) { input in
-                StoryFeedView(feedKind: input, path: $path)
-            }
-            .navigationDestination(for: ItemNavigation.self) { navigation in
-                StoryDetailsView(from: navigation, path: $path)
-            }
+                .navigationDestination(for: ItemNavigation.self) { navigation in
+                    StoryDetailsView(from: navigation, path: $path)
+                }
         }
         .storyActionsEnabled()
-    }
-
-    /// The home screen's first row, which a re-tap of the tab scrolls back to.
-    private static let topRowID = "topStories"
-}
-
-/// A link to one of the front-page feeds. In a split view's sidebar it's a
-/// `Label`, which lines every title up on one edge however wide its icon is; on
-/// the single-column home screen it keeps its original icon-and-link layout.
-private struct FeedRow: View {
-    let title: LocalizedStringKey
-    let systemImage: String
-    let feed: FeedKind
-    /// The icon's color; the theme's accent unless given.
-    var iconColor: Color?
-    /// Applied to the title alone, since the sidebar's row style overrides a
-    /// font set on the row as a whole.
-    var titleFont: Font?
-
-    @Environment(\.isSidebarColumnRoot) private var isInSidebar
-    @Environment(\.theme) private var theme
-
-    init(
-        _ title: LocalizedStringKey,
-        systemImage: String,
-        feed: FeedKind,
-        iconColor: Color? = nil,
-        titleFont: Font? = nil
-    ) {
-        self.title = title
-        self.systemImage = systemImage
-        self.feed = feed
-        self.iconColor = iconColor
-        self.titleFont = titleFont
-    }
-
-    var body: some View {
-        if isInSidebar {
-            NavigationLink(value: feed) {
-                Label {
-                    Text(title)
-                        .font(titleFont)
-                } icon: {
-                    Image(systemName: systemImage)
-                        .foregroundColor(iconColor ?? theme.accent)
+        .sheet(item: $sheet) { sheet in
+            Group {
+                switch sheet {
+                case .search: SearchView(searchText: $searchText, feedTab: feedTab)
+                case .account: AccountView()
+                case .settings: SettingsView()
+                case .debug: DebugView()
                 }
             }
-        } else {
-            HStack {
-                Image(systemName: systemImage)
-                    .foregroundColor(iconColor ?? theme.accent)
-                NavigationLink(title, value: feed)
-            }
+            .tint(.primary)
+        }
+        // A link from outside opens in the feed, so the page over it gets out
+        // of the way.
+        .onChange(of: linkRouter.pending) { _, pending in
+            if pending != nil { sheet = nil }
         }
     }
 }
 
-/// The home screen's highlighted way in. Filled orange: as the whole card when
-/// the list is inset grouped, or as a rounded highlight when it's the sidebar of
-/// a split view, where there's no card to fill and a full-width band would run
-/// edge to edge.
-private struct TopStoriesRow: View {
-    @Environment(\.isSidebarColumnRoot) private var isInSidebar
+/// The pages the feed's toolbar opens as sheets.
+private enum FeedSheet: String, Identifiable {
+    case search
+    case account
+    case settings
+    case debug
 
-    var body: some View {
-        Group {
-            if isInSidebar {
-                FeedRow(
-                    "Top Stories",
-                    systemImage: "book.pages.fill",
-                    feed: .topStories,
-                    iconColor: .white,
-                    titleFont: .headline
-                )
-                .foregroundColor(.white)
-            } else {
-                HStack {
-                    Image(systemName: "book.pages.fill")
-                        .foregroundColor(.white)
-                    NavigationLink("Top Stories", value: FeedKind.topStories)
-                        .foregroundColor(.white)
-                        .font(.headline)
-                }
-            }
-        }
-        .listRowBackground(background)
-    }
-
-    @ViewBuilder
-    private var background: some View {
-        if isInSidebar {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.orange)
-                .padding(.horizontal, 10)
-        } else {
-            Color.orange
-        }
-    }
+    var id: Self { self }
 }
 
-/// Opens the new-post page, signing in first if need be. Its own view so it
-/// can read `composeNewPost`, which `storyActionsEnabled()` supplies only to
-/// the views inside the navigation stack.
-private struct NewPostButton: View {
+/// The feed's ••• menu: New Post, the account, Settings, and Debug when it's
+/// on. Its own view so it can read `composeNewPost`, which
+/// `storyActionsEnabled()` supplies only to the views inside the navigation
+/// stack.
+private struct FeedMenu: View {
     @Binding var path: NavigationPath
+    @Binding var sheet: FeedSheet?
     @Environment(\.composeNewPost) private var composeNewPost
     @Environment(\.openThread) private var openThread
 
+    /// Debug mode, switched on in Settings. Re-checked against the build, so a
+    /// setting left on while developing never shows in a release build.
+    @AppStorage(DebugMode.enabledKey) private var isDebugModeEnabled = false
+
+    /// The feeds' filters, of which Hide Read is switched here as well as in
+    /// Settings.
+    @AppStorage(FeedSettings.filtersKey) private var feedFilters = FeedFilters()
+
+    private var hidesRead: Binding<Bool> {
+        Binding {
+            feedFilters.contains(.hideRead)
+        } set: { isOn in
+            feedFilters.set(.hideRead, isOn: isOn)
+        }
+    }
+
     var body: some View {
-        Button {
+        Button("New Post", systemImage: "square.and.pencil") {
             composeNewPost { openThread(.textStory(id: $0), from: $path) }
-        } label: {
-            Label("New Post", systemImage: "square.and.pencil")
         }
-    }
-}
-
-/// The home screen's "Huck's Collections" section: app-curated, read-only
-/// collections. A static catalog for now (see `HuckCollections`), shown above the
-/// user's own collections.
-private struct HuckCollectionsSection: View {
-    @Binding var path: NavigationPath
-
-    var body: some View {
-        Section(header: Text("Huck's Collections")) {
-            ForEach(HuckCollections.all) { collection in
-                NavigationLink(value: ItemNavigation.huckCollection(id: collection.id)) {
-                    Label {
-                        Text(collection.name)
-                    } icon: {
-                        collection.symbol.image
-                            .foregroundStyle(.themeAccent)
-                    }
-                }
-            }
-        }
-        .headerProminence(.increased)
-    }
-}
-
-/// The home screen's "Your Collections" section: the device's collections as
-/// navigable rows, with a trailing "New Collection" button that's hidden once
-/// the five-collection cap is reached. The header's info button explains how
-/// collections are stored, since they're the one list here that isn't tied to
-/// the Hacker News account.
-private struct CollectionsSection: View {
-    @Binding var path: NavigationPath
-
-    @Environment(CollectionsStore.self) private var collectionsStore
-
-    @State private var isShowingInfo = false
-    @State private var isNamingNewCollection = false
-    @State private var newCollectionName = ""
-    /// The collection awaiting confirmation of its deletion.
-    @State private var collectionToDelete: StoryCollection?
-
-    var body: some View {
+        // A checkmark when on. The feed reacts to the shared filters, so it
+        // updates as the menu closes.
         Section {
-            ForEach(collectionsStore.collections) { collection in
-                NavigationLink(value: ItemNavigation.collection(id: collection.id)) {
-                    Label {
-                        Text(collection.name)
-                    } icon: {
-                        Image(systemName: "folder.fill")
-                            .foregroundStyle(.themeAccent)
-                    }
-                }
-                // Swipe to delete, as with any list row. Not a full swipe: the
-                // confirmation would interrupt the gesture's own commit.
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) {
-                        collectionToDelete = collection
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                    // Explicit, or the app's orange tint wins over the
-                    // destructive role's red and the action stops reading as
-                    // destructive.
-                    .tint(.red)
-                }
+            Toggle("Hide Read", systemImage: "eye.slash", isOn: hidesRead)
+        }
+        Section {
+            Button("Account", systemImage: "person.crop.circle") { sheet = .account }
+            Button("Settings", systemImage: "gearshape") { sheet = .settings }
+            if isDebugModeEnabled, DebugMode.isAvailable {
+                Button("Debug", systemImage: "ladybug") { sheet = .debug }
             }
+        }
+    }
+}
 
-            if collectionsStore.canCreateCollection {
-                Button {
-                    isNamingNewCollection = true
-                } label: {
-                    Label {
-                        Text("New Collection")
-                    } icon: {
-                        Image(systemName: "plus")
-                            .foregroundStyle(.themeAccent)
-                    }
-                }
-            }
-        } header: {
-            HStack {
-                Text("Your Collections")
-                Spacer()
-                Button {
-                    isShowingInfo = true
-                } label: {
-                    Label("About Collections", systemImage: "info.circle")
-                        .labelStyle(.iconOnly)
-                }
-                .foregroundStyle(.orange)
-                .popover(isPresented: $isShowingInfo) {
-                    CollectionsInfoView()
-                }
+/// A close button for a page shown as a sheet. Put it on the root of the
+/// page's navigation stack.
+private struct SheetCloseButton: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(role: .close) { dismiss() }
             }
         }
-        .headerProminence(.increased)
-        .confirmsCollectionDeletion(of: $collectionToDelete)
-        .alert("New Collection", isPresented: $isNamingNewCollection) {
-            TextField("Name", text: $newCollectionName)
-            Button("Cancel", role: .cancel) { newCollectionName = "" }
-            Button("Create") {
-                collectionsStore.createCollection(named: newCollectionName)
-                newCollectionName = ""
-            }
-        } message: {
-            Text("Choose a name for your collection.")
-        }
+    }
+}
+
+extension View {
+    /// Adds a close button, for the root of a page shown as a sheet.
+    func closesSheet() -> some View {
+        modifier(SheetCloseButton())
     }
 }

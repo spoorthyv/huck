@@ -11,8 +11,14 @@ import SwiftUI
 /// toggle and the views that read a preference stay in sync on one identifier.
 enum FeedSettings {
     static let displayStoryDomainKey = "feed.displayStoryDomain"
-    /// The `FeedFilters` turned on from a feed's options menu.
+    /// The `FeedFilters` turned on in Settings.
     static let filtersKey = "feed.filters"
+    /// Whether the feed's tabs are pages swiped between, rather than tapped
+    /// to with stories that swipe for their actions. Off by default.
+    static let swipesBetweenTabsKey = "feed.swipesBetweenTabs"
+    /// Whether a story's card carries a heart that favorites it, in place of
+    /// the bookmark that opens the save sheet. Off by default.
+    static let showsFavoriteButtonKey = "feed.showsFavoriteButton"
 }
 
 /// Shared `@AppStorage` keys for how comments and posts are read.
@@ -28,7 +34,7 @@ enum ReadingSettings {
     static let highlightsNewUsersKey = "reading.highlightsNewUsers"
 }
 
-/// The app's preferences, the Settings tab. It brings its own
+/// The app's preferences, opened from the feed's toolbar. It brings its own
 /// `NavigationStack`; stories opened from Hidden Stories are pushed onto it.
 struct SettingsView: View {
     @Environment(RecentlyViewedStore.self) private var recentlyViewedStore
@@ -39,8 +45,15 @@ struct SettingsView: View {
 
     /// Whether story cells show the link's domain after the title. Defaults on.
     @AppStorage(FeedSettings.displayStoryDomainKey) private var displayStoryDomain = true
+    /// The feeds' filters, of which Hide Read is switched here.
+    @AppStorage(FeedSettings.filtersKey) private var feedFilters = FeedFilters()
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
-    @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .left
+    @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .default
+    @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
+    @AppStorage(TitleTapAction.storageKey) private var titleTapAction: TitleTapAction = .link
+    @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .default
+    @AppStorage(FeedSettings.swipesBetweenTabsKey) private var swipesBetweenTabs = false
+    @AppStorage(FeedSettings.showsFavoriteButtonKey) private var showsFavoriteButton = false
 
     @AppStorage(ReadingSettings.formatsCodeKey) private var formatsCode = true
     @AppStorage(ReadingSettings.formatsQuotesKey) private var formatsQuotes = true
@@ -73,37 +86,20 @@ struct SettingsView: View {
         }
     }
 
+    /// Hide Read's switch.
+    private var hidesRead: Binding<Bool> {
+        Binding {
+            feedFilters.contains(.hideRead)
+        } set: { isOn in
+            feedFilters.set(.hideRead, isOn: isOn)
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
                 // Every section takes the theme's row color.
                 Group {
-                    Section("Activity") {
-                        NavigationLink(value: SettingsPage.hiddenStories) {
-                            Label {
-                                Text("Hidden Stories")
-                            } icon: {
-                                SettingsIcon(systemImage: "eye.slash", color: .gray)
-                            }
-                        }
-                        .badge(interactionStore.hiddenIDs.count)
-                        NavigationLink(value: SettingsPage.blockedUsers) {
-                            Label {
-                                Text("Blocked Users")
-                            } icon: {
-                                SettingsIcon(systemImage: "person.slash", color: .red)
-                            }
-                        }
-                        .badge(blockedUsers.usernames.count)
-                        SettingsRow(
-                            title: "Clear Viewing History",
-                            systemImage: "clock.arrow.circlepath",
-                            iconColor: .orange
-                        ) {
-                            isConfirmingClearHistory = true
-                        }
-                    }
-
                     Section("Appearance") {
                         // The badge tracks the selection, so the row reads as the
                         // current theme at a glance.
@@ -113,9 +109,22 @@ struct SettingsView: View {
                             color: .indigo,
                             selection: $appTheme
                         )
+                        SettingsMenuPicker(
+                            title: "Tab Size",
+                            systemImage: "capsule",
+                            color: .teal,
+                            selection: $pillTabSize
+                        )
                     }
 
                     Section {
+                        Toggle(isOn: hidesRead) {
+                            Label {
+                                Text("Hide Read")
+                            } icon: {
+                                SettingsIcon(systemImage: "eye.slash", color: .indigo)
+                            }
+                        }
                         Toggle(isOn: $displayStoryDomain) {
                             Label {
                                 Text("Display Story Domain")
@@ -123,6 +132,30 @@ struct SettingsView: View {
                                 SettingsIcon(systemImage: "globe", color: .blue)
                             }
                         }
+                        // Swiping a story then turns the page instead, so its
+                        // actions are left to its long-press menu.
+                        Toggle(isOn: $swipesBetweenTabs) {
+                            Label {
+                                Text("Swipe Between Tabs")
+                            } icon: {
+                                SettingsIcon(systemImage: "arrow.left.and.right", color: .purple)
+                            }
+                        }
+                        // The bookmark's save sheet is then a long press on
+                        // the story, or a swipe, away.
+                        Toggle(isOn: $showsFavoriteButton) {
+                            Label {
+                                Text("Favorite Button on Stories")
+                            } icon: {
+                                SettingsIcon(systemImage: "heart.fill", color: .red)
+                            }
+                        }
+                        SettingsMenuPicker(
+                            title: "Story Style",
+                            systemImage: "rectangle.grid.1x2",
+                            color: .pink,
+                            selection: $storyStyle
+                        )
                         SettingsMenuPicker(
                             title: "Thumbnail Size",
                             systemImage: "photo",
@@ -138,6 +171,13 @@ struct SettingsView: View {
                                 selection: $thumbnailPosition
                             )
                         }
+                        // The thumbnail opens the other.
+                        SettingsMenuPicker(
+                            title: "Title Opens",
+                            systemImage: titleTapAction.systemImage,
+                            color: .blue,
+                            selection: $titleTapAction
+                        )
                     } header: {
                         Text("Feed Appearance")
                     }
@@ -168,6 +208,32 @@ struct SettingsView: View {
                         Text("Comments")
                     }
 
+                    Section("Activity") {
+                        NavigationLink(value: SettingsPage.hiddenStories) {
+                            Label {
+                                Text("Hidden Stories")
+                            } icon: {
+                                SettingsIcon(systemImage: "eye.slash", color: .gray)
+                            }
+                        }
+                        .badge(interactionStore.hiddenIDs.count)
+                        NavigationLink(value: SettingsPage.blockedUsers) {
+                            Label {
+                                Text("Blocked Users")
+                            } icon: {
+                                SettingsIcon(systemImage: "person.slash", color: .red)
+                            }
+                        }
+                        .badge(blockedUsers.usernames.count)
+                        SettingsRow(
+                            title: "Clear Viewing History",
+                            systemImage: "clock.arrow.circlepath",
+                            iconColor: .orange
+                        ) {
+                            isConfirmingClearHistory = true
+                        }
+                    }
+
                     HackerNewsAccountSection()
 
                     SupportSection()
@@ -194,7 +260,7 @@ struct SettingsView: View {
                         } header: {
                             Text("Developer")
                         } footer: {
-                            Text("Adds a Debug tab with counts of every API request the app makes.")
+                            Text("Adds a Debug button to the feed, with counts of every API request the app makes.")
                         }
 
                         Section {
@@ -239,6 +305,7 @@ struct SettingsView: View {
             .themeTint()
             .themedSwitches()
             .navigationTitle("Settings")
+            .closesSheet()
             .alert("Clear Viewing History?", isPresented: $isConfirmingClearHistory) {
                 Button("Clear", role: .destructive) {
                     recentlyViewedStore.clearHistory()
@@ -478,6 +545,9 @@ private protocol SettingsMenuOption: Hashable, Identifiable, CaseIterable
 extension AppTheme: @MainActor SettingsMenuOption {}
 extension ThumbnailPosition: @MainActor SettingsMenuOption {}
 extension ThumbnailSize: @MainActor SettingsMenuOption {}
+extension TitleTapAction: @MainActor SettingsMenuOption {}
+extension PillTabSize: @MainActor SettingsMenuOption {}
+extension StoryStyle: @MainActor SettingsMenuOption {}
 
 /// A settings row that picks one of several options from a menu. The row shows
 /// just the chosen option's title; each option's icon appears only in the menu.
@@ -521,7 +591,7 @@ private struct SettingsMenuPicker<Option: SettingsMenuOption>: View {
 
 /// The iOS Settings-style icon badge: a colored SF Symbol in a small
 /// rounded-rectangle. Shared by tappable rows and toggle rows.
-private struct SettingsIcon: View {
+struct SettingsIcon: View {
     let systemImage: String
     let color: Color
 
