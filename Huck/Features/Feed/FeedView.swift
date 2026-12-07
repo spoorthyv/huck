@@ -49,7 +49,7 @@ struct FeedView: View {
         .sheet(item: $sheet) { sheet in
             Group {
                 switch sheet {
-                case .search: SearchView(searchText: $searchText)
+                case .search: SearchView(searchText: $searchText, feedTab: feedTab)
                 case .account: AccountView()
                 case .settings: SettingsView()
                 case .debug: DebugView()

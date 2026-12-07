@@ -7,20 +7,36 @@
 
 import SwiftUI
 
-/// The search tab: one query, run against whichever Algolia category the
-/// selected pill names, refined by the filters sheet in the toolbar.
+/// The app's one search: the feed tab it was opened from, matched by title
+/// among that tab's stories, then all of Hacker News, one Algolia category
+/// per pill, refined by the filters sheet in the toolbar.
 ///
-/// The query text lives on the tab view — the search field belongs to the
-/// search-role `Tab` — so it arrives here as a binding. Everything downstream
-/// of it (when to actually send a request, and what to do with the results) is
-/// `SearchModel`'s.
+/// The query text is kept by the feed, so it's still there the next time the
+/// sheet opens. Everything downstream of it for Hacker News (when to actually
+/// send a request, and what to do with the results) is `SearchModel`'s.
 struct SearchView: View {
     @Binding var searchText: String
+    /// The feed tab selected under the title, whose stories the first pill
+    /// searches.
+    let feedTab: FeedTab
 
-    /// The category being searched. Unlike the profile and likes screens, the
-    /// categories aren't a swipeable pager: each tab is a separate query, and
-    /// paging between six of them would run six searches to show one.
-    @State private var currentTab: SearchTab = .stories
+    @Environment(\.hackerNews) private var api
+    @Environment(CollectionsStore.self) private var collectionsStore
+    @Environment(InteractionStore.self) private var interactionStore
+    @Environment(RecentlyViewedStore.self) private var recentlyViewedStore
+    @Environment(BlockedUsersStore.self) private var blockedUsers
+    @Environment(UserSession.self) private var session
+    @AppStorage(FeedTabLayout.storageKey) private var tabLayout = FeedTabLayout()
+
+    /// What's being searched: the feed tab, until another pill is chosen.
+    /// Unlike the profile and likes screens, the categories aren't a
+    /// swipeable pager: each is a separate query, and paging between seven
+    /// of them would run seven searches to show one.
+    @State private var chosenScope: SearchScope?
+
+    /// The feed tab's stories, loaded once the sheet opens and narrowed by
+    /// title as the reader types.
+    @State private var tabFeed: StoryFeed?
 
     @State private var filters = SearchFilters()
     @State private var isShowingFilters = false
@@ -42,17 +58,47 @@ struct SearchView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The feed tab as the first pill, as it looks under the title.
+    private var feedPill: FeedPill {
+        FeedPill.onScreen(for: feedTab, layout: tabLayout, collections: collectionsStore.collections)
+    }
+
+    private var scopes: [SearchScope] {
+        [.feed(feedPill)] + SearchTab.allCases.map(SearchScope.hackerNews)
+    }
+
+    private var scope: SearchScope { chosenScope ?? .feed(feedPill) }
+
+    private var scopeSelection: Binding<SearchScope> {
+        Binding { scope } set: { chosenScope = $0 }
+    }
+
+    /// The Hacker News category being searched, or `nil` on the feed tab.
+    private var currentTab: SearchTab? {
+        if case let .hackerNews(tab) = scope { tab } else { nil }
+    }
+
+    /// What the feed tab's search looks in: "Top Stories", a collection's name.
+    private var feedName: String {
+        feedPill.tab.searchName(collections: collectionsStore.collections)
+    }
+
     /// The filters to show as tokens. Not the same as `filters.isActive`: a
     /// minimum-comment count is set but inapplicable on the Comments tab, and
-    /// the strip shouldn't appear empty because of it.
+    /// the strip shouldn't appear empty because of it. None on the feed tab,
+    /// which they don't apply to.
     private var activeFilters: [SearchFilters.ActiveFilter] {
-        filters.activeFilters(for: currentTab)
+        currentTab.map { filters.activeFilters(for: $0) } ?? []
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             searchContent
-                .searchable(text: $searchText, isPresented: $isSearchPresented)
+                .searchable(
+                    text: $searchText,
+                    isPresented: $isSearchPresented,
+                    prompt: Text(currentTab == nil ? "Search \(feedName)" : "Search Hacker News")
+                )
                 // Nothing searched here wants a capital: Hacker News usernames
                 // are lowercase, and titles match regardless. Left on, the
                 // automatic capital on the first letter is a wrong username
@@ -71,7 +117,7 @@ struct SearchView: View {
                 .toolbar { filterButton }
                 .closesSheet()
                 .sheet(isPresented: $isShowingFilters) {
-                    SearchFiltersView(filters: $filters, tab: currentTab)
+                    SearchFiltersView(filters: $filters, tab: currentTab ?? .stories)
                 }
                 .navigationDestination(for: ItemNavigation.self) { navigation in
                     StoryDetailsView(from: navigation, path: $path)
@@ -89,7 +135,7 @@ struct SearchView: View {
     private var searchContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                PillTabBar(tabs: SearchTab.allCases, selection: $currentTab)
+                PillTabBar(tabs: scopes, selection: scopeSelection)
                     .padding(.top, 8)
                 if !activeFilters.isEmpty {
                     activeFilterSummary
@@ -104,12 +150,39 @@ struct SearchView: View {
         // and only spends a request when that value is new.
         .task { runSearch() }
         .onChange(of: trimmedQuery) { runSearch() }
-        .onChange(of: currentTab) { runSearch() }
+        .onChange(of: scope) { runSearch() }
         .onChange(of: filters) { runSearch() }
+        // The feed tab's stories, loaded once: a search of them matches
+        // titles locally, so typing costs nothing after the first.
+        .task {
+            guard tabFeed == nil else { return }
+            let feed = StoryFeed.forTab(
+                feedPill.tab,
+                collections: collectionsStore,
+                interactions: interactionStore,
+                username: session.username
+            )
+            // Read stories are found too, unlike in the feed with Hide Read
+            // on; hidden stories and blocked authors stay out.
+            feed.applyFilters(FeedFilters(), context: FeedFilterContext(
+                recentlyViewed: recentlyViewedStore,
+                interactions: interactionStore,
+                blockedUsers: blockedUsers
+            ))
+            tabFeed = feed
+            await feed.loadMore(using: api)
+            await feed.search(trimmedQuery, using: api)
+            await feed.prepareSearch(using: api)
+        }
     }
 
     private func runSearch() {
-        model.search(text: trimmedQuery, tab: currentTab, filters: filters)
+        if let currentTab {
+            model.search(text: trimmedQuery, tab: currentTab, filters: filters)
+        } else if let tabFeed {
+            let query = trimmedQuery
+            Task { await tabFeed.search(query, using: api) }
+        }
     }
 
     @ToolbarContentBuilder
@@ -117,8 +190,9 @@ struct SearchView: View {
         // Pinned so the filter button stays in the bar while the search field
         // is active, rather than collapsing into the overflow menu exactly when
         // it's most likely to be wanted. Absent entirely on the Users tab,
-        // where a username lookup has nothing to narrow.
-        if currentTab.supportsFilters {
+        // where a username lookup has nothing to narrow, and on the feed tab,
+        // which Hacker News's filters don't reach.
+        if currentTab?.supportsFilters == true {
             ToolbarItem(placement: .topBarPinnedTrailing) {
                 Button {
                     isShowingFilters = true
@@ -200,6 +274,80 @@ struct SearchView: View {
     /// wherever it's found.
     private var results: some View {
         ScrollView {
+            if currentTab == nil {
+                feedResults
+            } else {
+                hackerNewsResults
+            }
+        }
+        .themedScreenBackground()
+        .scrollDismissesKeyboard(.immediately)
+        // A scroll view per category, rather than one whose contents swap.
+        // Sharing one means sharing its offset, so switching tabs used to land
+        // you partway down a list you'd never scrolled. Each category now opens
+        // at the top, which is where a different set of results should start.
+        //
+        // Resuming each tab where it was left would be nicer still, but a
+        // remembered offset can't be restored reliably into a lazy list: at the
+        // moment the new scroll view appears only the first screen of rows
+        // exists, so a deep offset clamps to the bottom of what's realised.
+        .id(scope)
+    }
+
+    /// The feed tab's stories whose titles match, or what to do instead.
+    private var feedResults: some View {
+        feedResultsContent
+            // A spinner alone would otherwise leave the scroll view as narrow
+            // as it is.
+            .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var feedResultsContent: some View {
+        if trimmedQuery.isEmpty {
+            EmptyFeedView(
+                title: "Search \(feedName)",
+                systemImage: feedPill.systemImage,
+                description: "Find a story here by its title, or choose a pill to search all of Hacker News."
+            )
+        } else if let tabFeed {
+            if tabFeed.isSearchEmpty || tabFeed.isEmpty {
+                VStack(spacing: 16) {
+                    EmptyFeedView(
+                        title: "No Results",
+                        systemImage: "magnifyingglass",
+                        description: "No stories in \(feedName) match “\(trimmedQuery)”."
+                    )
+                    Button("Search All of Hacker News") {
+                        chosenScope = .hackerNews(.stories)
+                    }
+                    .themeTint()
+                }
+            } else if tabFeed.visibleStories.isEmpty {
+                // Before the first match, while the tab's titles are gathered.
+                ProgressView()
+                    .padding(.top, 40)
+            } else {
+                // The matches only, so not `StoryList`, which shows every
+                // story the feed has loaded.
+                LazyVStack(spacing: 0) {
+                    ForEach(tabFeed.visibleStories) { story in
+                        VStack(spacing: 0) {
+                            StoryCellView(model: story, path: $path)
+                                .padding(StoryCellView.rowInsets)
+                            Divider()
+                        }
+                    }
+                }
+            }
+        } else {
+            ProgressView()
+                .padding(.top, 40)
+        }
+    }
+
+    @ViewBuilder
+    private var hackerNewsResults: some View {
             switch model.results {
             case nil:
                 prompt
@@ -214,19 +362,6 @@ struct SearchView: View {
                     UserResultRow(user: user, path: $path)
                 }
             }
-        }
-        .themedScreenBackground()
-        .scrollDismissesKeyboard(.immediately)
-        // A scroll view per category, rather than one whose contents swap.
-        // Sharing one means sharing its offset, so switching tabs used to land
-        // you partway down a list you'd never scrolled. Each category now opens
-        // at the top, which is where a different set of results should start.
-        //
-        // Resuming each tab where it was left would be nicer still, but a
-        // remembered offset can't be restored reliably into a lazy list: at the
-        // moment the new scroll view appears only the first screen of rows
-        // exists, so a deep offset clamps to the bottom of what's realised.
-        .id(currentTab)
     }
 
     private var prompt: EmptyFeedView {
@@ -238,7 +373,8 @@ struct SearchView: View {
     }
 
     private var noResults: EmptyFeedView {
-        EmptyFeedView(
+        let currentTab = currentTab ?? .stories
+        return EmptyFeedView(
             title: "No Results",
             systemImage: currentTab.systemImage,
             description: currentTab == .users
@@ -254,10 +390,47 @@ struct SearchView: View {
 #Preview {
     @Previewable @State var searchText = ""
     let session = UserSession()
-    SearchView(searchText: $searchText)
+    SearchView(searchText: $searchText, feedTab: .topStories)
         .environment(session)
         .environment(InteractionStore(session: session))
         .environment(BlockedUsersStore())
         .environment(RecentlyViewedStore(session: session))
         .environment(CollectionsStore())
+}
+
+/// A pill of the Search sheet: the feed tab it was opened from, or one of
+/// Hacker News's categories.
+enum SearchScope: Hashable {
+    case feed(FeedPill)
+    case hackerNews(SearchTab)
+}
+
+extension SearchScope: @MainActor PillTab {
+    var title: LocalizedStringKey {
+        switch self {
+        case let .feed(pill): pill.title
+        case let .hackerNews(tab): tab.title
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case let .feed(pill): pill.systemImage
+        case let .hackerNews(tab): tab.systemImage
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case let .feed(pill): pill.color
+        case let .hackerNews(tab): tab.color
+        }
+    }
+
+    var selectedFill: Color? {
+        switch self {
+        case let .feed(pill): pill.selectedFill
+        case .hackerNews: nil
+        }
+    }
 }

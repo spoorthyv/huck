@@ -29,9 +29,6 @@ struct StoryFeedView: View {
     /// changes are handled separately by `.onChange`, which doesn't fire on reappear.
     @State private var hasLoaded = false
 
-    /// Backing text for the search field revealed by pulling the feed down.
-    @State private var searchText = ""
-
     @Environment(\.markTabReselectStop) private var markTabReselectStop
 
     /// The filters turned on in Settings, shared by every feed.
@@ -60,6 +57,10 @@ struct StoryFeedView: View {
     /// there's nowhere else to undo it — or a refresh that didn't go through.
     @State private var banner: StatusBannerItem?
 
+    /// Whether the large title has scrolled up under the bar, so the bar's
+    /// own title, at its leading edge, should show.
+    @State private var isTitleInBar = false
+
     @Binding var path: NavigationPath
 
     init(selection: Binding<FeedTab>, path: Binding<NavigationPath>) {
@@ -79,8 +80,7 @@ struct StoryFeedView: View {
     /// What's on screen: the selection, or the first tab if it names a
     /// collection that's gone or a tab taken off the bar.
     private var tab: FeedTab {
-        let pills = pills
-        return pills.contains { $0.tab == selection } ? selection : pills[0].tab
+        FeedPill.onScreen(for: selection, layout: tabLayout, collections: collectionsStore.collections).tab
     }
 
     /// The collection on screen, if it's one.
@@ -103,16 +103,12 @@ struct StoryFeedView: View {
         }
     }
 
-    private var searchPrompt: String {
-        switch tab {
-        case let .feed(kind): String(localized: "Search \(kind.searchName)")
-        case .favorites: String(localized: "Search Favorites")
-        case .collection: String(localized: "Search \(selectedCollection?.name ?? "")")
-        }
-    }
-
     /// The pill row's id, which a re-tap of the tab scrolls back to.
     private static let pillsRowID = "feedPills"
+
+    /// How far the feed scrolls before the large title is mostly under the
+    /// bar, and the bar's title takes over.
+    private static let largeTitleScrollDistance: CGFloat = 44
 
     var body: some View {
         List {
@@ -148,6 +144,11 @@ struct StoryFeedView: View {
         }
         .listStyle(.plain)
         .themedScreenBackground()
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top > Self.largeTitleScrollDistance
+        } action: { _, isTitleInBar in
+            withAnimation(.easeOut(duration: 0.2)) { self.isTitleInBar = isTitleInBar }
+        }
         // Re-taps of the tab come back to this feed, never past it, and then
         // scroll it to its first story.
         .scrollsToTopOnRequest(Self.pillsRowID)
@@ -200,11 +201,6 @@ struct StoryFeedView: View {
                     systemImage: "folder",
                     description: "Tap a story's bookmark and choose this collection to see it here."
                 )
-            } else if feed.isSearchEmpty {
-                ContentUnavailableView.search(text: feed.searchText)
-            } else if feed.isSearching, feed.visibleStories.isEmpty {
-                // First search of this feed, while its titles are gathered.
-                ProgressView()
             }
         }
         .statusBanner($banner)
@@ -218,20 +214,6 @@ struct StoryFeedView: View {
         // Likewise for blocking, from a story's menu or Settings.
         .onChange(of: blockedUsers.usernames) { _, usernames in
             withAnimation { feed.updateBlockedUsernames(usernames) }
-        }
-        // A small pull-down reveals the search field (it stays hidden while
-        // scrolled, per the drawer's automatic display mode); pulling further
-        // triggers the refresh below.
-        .searchable(
-            text: $searchText,
-            placement: .navigationBarDrawer(displayMode: .automatic),
-            prompt: Text(searchPrompt)
-        )
-        // Matches titles among the feed's own stories — a quick filter, not
-        // the Search tab's query of all of Hacker News. Re-run per keystroke;
-        // after the first, matching is local and instant.
-        .task(id: searchText) {
-            await feed.search(searchText, using: api)
         }
         // Pull-to-refresh re-fetches the current feed kind's story ids, and takes the
         // opportunity to reconcile upvote/favorite state so the arrows and hearts
@@ -283,6 +265,24 @@ struct StoryFeedView: View {
         // never a mystery.
         .navigationSubtitle(subtitle)
         .navigationBarTitleDisplayMode(.large)
+        // The title the large one scrolls into sits at the bar's leading edge,
+        // where the large title was, rather than centered.
+        .toolbar {
+            // Takes the centered title's place, and shows nothing.
+            ToolbarItem(placement: .principal) {
+                Color.clear.frame(width: 1, height: 1)
+                    .accessibilityHidden(true)
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                Text("Hacker News")
+                    .font(.headline)
+                    .fixedSize()
+                    .opacity(isTitleInBar ? 1 : 0)
+                    .accessibilityHidden(!isTitleInBar)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
     }
 
     /// The filters narrowing the feed, if any. Saves aren't filtered.
@@ -293,21 +293,15 @@ struct StoryFeedView: View {
         return Text(description)
     }
 
-    /// Swaps in the feed for the selected pill and loads it, carrying an
-    /// in-progress search over to its stories.
+    /// Swaps in the feed for the selected pill and loads it.
     private func showSelectedFeed() async {
-        switch tab {
-        case let .feed(kind): feed = .topStories(kind: kind)
-        case .favorites:
-            feed = if let username = session.username {
-                .favorites(username: username, in: interactionStore)
-            } else {
-                .fixed([])
-            }
-        case let .collection(id): feed = .collection(id, in: collectionsStore)
-        }
+        feed = .forTab(
+            tab,
+            collections: collectionsStore,
+            interactions: interactionStore,
+            username: session.username
+        )
         applyFilters()
-        await feed.search(searchText, using: api)
         await feed.loadMore(using: api)
     }
 

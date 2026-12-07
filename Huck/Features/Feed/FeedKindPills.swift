@@ -168,3 +168,47 @@ struct FeedPill: @MainActor PillTab {
     nonisolated static func == (lhs: FeedPill, rhs: FeedPill) -> Bool { lhs.tab == rhs.tab }
     nonisolated func hash(into hasher: inout Hasher) { hasher.combine(tab) }
 }
+
+extension FeedPill {
+    /// The pill the feed shows for `selection`: its own, or the first on the
+    /// bar if `selection` names a collection that's gone or a tab taken off
+    /// the bar. Shared by the feed and the Search sheet, so the sheet offers
+    /// to search the tab that's actually on screen.
+    static func onScreen(
+        for selection: FeedTab,
+        layout: FeedTabLayout,
+        collections: [StoryCollection]
+    ) -> FeedPill {
+        let shown = arranged(by: layout, collections: collections).shown
+        return shown.first { $0.tab == selection } ?? shown[0]
+    }
+}
+
+extension FeedTab {
+    /// What a search of this tab looks in, for its field's prompt and its
+    /// empty states: "Top Stories", "Favorites", a collection's name.
+    func searchName(collections: [StoryCollection]) -> String {
+        switch self {
+        case let .feed(kind): kind.searchName
+        case .favorites: String(localized: "Favorites")
+        case let .collection(id): collections.first { $0.id == id }?.name ?? ""
+        }
+    }
+}
+
+extension StoryFeed {
+    /// A fresh feed of a tab's stories: a front-page feed, the reader's
+    /// favorites (none while signed out), or a collection.
+    static func forTab(
+        _ tab: FeedTab,
+        collections: CollectionsStore,
+        interactions: InteractionStore,
+        username: String?
+    ) -> StoryFeed {
+        switch tab {
+        case let .feed(kind): .topStories(kind: kind)
+        case .favorites: username.map { .favorites(username: $0, in: interactions) } ?? .fixed([])
+        case let .collection(id): .collection(id, in: collections)
+        }
+    }
+}
