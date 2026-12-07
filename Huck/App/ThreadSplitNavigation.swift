@@ -107,7 +107,10 @@ struct ThreadSplitNavigation<Root: View>: View {
         // Unused without an ID, but scene storage needs a key.
         let key = restorationID ?? "unrestored"
         _savedPath = SceneStorage("\(key).path")
-        _savedThread = SceneStorage("\(key).thread")
+        // Renamed from ".thread", which went on holding a thread the reader
+        // had backed out of on a phone, so launches reopened it; this leaves
+        // that stale one behind.
+        _savedThread = SceneStorage("\(key).shownThread")
     }
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -131,6 +134,12 @@ struct ThreadSplitNavigation<Root: View>: View {
 
     /// The thread at the root of the detail column, if one's been opened.
     @State private var selectedThread: ItemNavigation?
+    /// The thread on screen, which is what's saved for the next launch. On a
+    /// phone, only while it's over the list: Back leaves `selectedThread` set,
+    /// and saving that reopened a thread the reader had already left.
+    private var shownThread: ItemNavigation? {
+        horizontalSizeClass == .compact && preferredCompactColumn != .detail ? nil : selectedThread
+    }
     /// Pages pushed within the detail column, above `selectedThread`.
     @State private var detailPath = NavigationPath()
     /// Which column is on top once collapsed: the detail column while a thread
@@ -188,8 +197,8 @@ struct ThreadSplitNavigation<Root: View>: View {
                 self.reselectStop = nil
             }
         }
-        .onChange(of: selectedThread) {
-            if restores { savedThread = selectedThread.flatMap { try? JSONEncoder().encode($0) } }
+        .onChange(of: shownThread) {
+            if restores { savedThread = shownThread.flatMap { try? JSONEncoder().encode($0) } }
         }
         .onChange(of: linkRouter?.pending, initial: true) {
             guard opensRoutedLinks, let link = linkRouter?.pending else { return }
