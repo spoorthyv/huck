@@ -51,6 +51,7 @@ struct SettingsView: View {
     @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .default
     @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
     @AppStorage(TitleTapAction.storageKey) private var titleTapAction: TitleTapAction = .link
+    @AppStorage(FeedTabsPosition.storageKey) private var feedTabsPosition: FeedTabsPosition = .top
     @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .default
     @AppStorage(FeedSettings.swipesBetweenTabsKey) private var swipesBetweenTabs = false
     @AppStorage(FeedSettings.showsFavoriteButtonKey) private var showsFavoriteButton = false
@@ -150,6 +151,12 @@ struct SettingsView: View {
                                 SettingsIcon(systemImage: "heart.fill", color: .red)
                             }
                         }
+                        SettingsMenuPicker(
+                            title: "Tabs Position",
+                            systemImage: feedTabsPosition.systemImage,
+                            color: .indigo,
+                            selection: $feedTabsPosition
+                        )
                         SettingsMenuPicker(
                             title: "Story Style",
                             systemImage: "rectangle.grid.1x2",
@@ -546,6 +553,7 @@ extension AppTheme: @MainActor SettingsMenuOption {}
 extension ThumbnailPosition: @MainActor SettingsMenuOption {}
 extension ThumbnailSize: @MainActor SettingsMenuOption {}
 extension TitleTapAction: @MainActor SettingsMenuOption {}
+extension FeedTabsPosition: @MainActor SettingsMenuOption {}
 extension PillTabSize: @MainActor SettingsMenuOption {}
 extension StoryStyle: @MainActor SettingsMenuOption {}
 

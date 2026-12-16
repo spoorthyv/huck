@@ -20,6 +20,16 @@ struct StoryFeedView: View {
     /// The reader's order of the pills, and those taken off the bar.
     @AppStorage(FeedTabLayout.storageKey) private var tabLayout = FeedTabLayout()
     @State private var isEditingTabs = false
+    /// Whether the pager shows the tabs' editor, its last page, rather than
+    /// a tab.
+    @State private var isOnEditPage = false
+    /// The page a tapped pill sent the pager to, until the pager comes to
+    /// rest. The pages it slides past on the way are reported as it goes,
+    /// and would otherwise stop it at the first. It's also the page the
+    /// pager is asked for meanwhile: the selection, kept by the screen
+    /// above, comes through a moment after the rest, and in between would
+    /// send the pager back to the tab left behind.
+    @State private var pagerTarget: PagerPage?
 
     @Environment(\.markTabReselectStop) private var markTabReselectStop
 
@@ -29,6 +39,9 @@ struct StoryFeedView: View {
     /// Whether the tabs are pages swiped between, each its own list under a
     /// shared title and pills, or one list whose pills swap its stories.
     @AppStorage(FeedSettings.swipesBetweenTabsKey) private var swipesBetweenTabs = false
+    /// Whether the pills sit under the title or in a glass bar along the
+    /// bottom.
+    @AppStorage(FeedTabsPosition.storageKey) private var tabsPosition: FeedTabsPosition = .top
 
     /// Keeps the reader's hidden stories, which the feed's filters leave out.
     /// Hiding is kept on the device, so it needs no account.
@@ -72,26 +85,62 @@ struct StoryFeedView: View {
         FeedPill.onScreen(for: selection, layout: tabLayout, collections: collectionsStore.collections).tab
     }
 
-    /// Whether the tab on screen is one of the reader's saves, Favorites or a
-    /// collection, which the feed's filters leave whole.
-    private var showsSaves: Bool {
-        if case .feed = tab { false } else { true }
-    }
-
     private var pillSelection: Binding<FeedPill> {
         Binding {
             pills.first { $0.tab == tab } ?? pills[0]
         } set: { pill in
             // Pages slide across to the tapped one; a single list swaps at once.
+            if swipesBetweenTabs, pill.tab != tab || isOnEditPage { pagerTarget = .tab(pill.tab) }
             withAnimation(swipesBetweenTabs ? .default : nil) {
                 selection = pill.tab
+                isOnEditPage = false
             }
         }
     }
 
+    /// Whether the tabs' editor is the pager's last page, swiped or tapped
+    /// to, rather than a sheet. So when the pills are in the bottom bar.
+    private var showsEditPage: Bool { swipesBetweenTabs && tabsPosition == .bottom }
+
     /// The page shown, as the pager reads and sets it.
-    private var pagePosition: Binding<FeedTab?> {
-        Binding { tab } set: { if let tab = $0 { selection = tab } }
+    private var pagePosition: Binding<PagerPage?> {
+        Binding {
+            pagerTarget ?? (showsEditPage && isOnEditPage ? .editTabs : .tab(tab))
+        } set: { page in
+            // Held to a tapped pill's page until the pager comes to rest.
+            if let target = pagerTarget, page != target { return }
+            switch page {
+            case let .tab(tab):
+                selection = tab
+                isOnEditPage = false
+            case .editTabs:
+                isOnEditPage = true
+            case nil:
+                break
+            }
+        }
+    }
+
+    /// The selection, as the editor page sets it on making a collection:
+    /// the pager leaves the editor for the new collection's page.
+    private var editorSelection: Binding<FeedTab> {
+        Binding { selection } set: { tab in
+            if tab != selection { pagerTarget = .tab(tab) }
+            withAnimation {
+                selection = tab
+                isOnEditPage = false
+            }
+        }
+    }
+
+    /// Opens the tabs' editor: slides to its page, or raises its sheet.
+    private func editTabs() {
+        if showsEditPage {
+            if !isOnEditPage { pagerTarget = .editTabs }
+            withAnimation { isOnEditPage = true }
+        } else {
+            isEditingTabs = true
+        }
     }
 
     /// How far the feed scrolls before the large title is mostly under the
@@ -113,23 +162,35 @@ struct StoryFeedView: View {
                     onScroll: { noteScroll(to: $0, of: tab) },
                     hide: hide
                 ) {
-                    largeTitle
+                    largeTitle(showsLargeTitle ? "Huck" : pillSelection.wrappedValue.title, for: tab)
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                         .listRowSeparator(.hidden)
                         .id(FeedPage<EmptyView>.topRowID)
                     // The feeds, as Mail's category pills, scrolling with the
                     // list under the large title.
-                    pillBar
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
+                    if tabsPosition == .top {
+                        pillBar
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                    }
                 }
+            }
+        }
+        // With the tabs along the bottom, the top bar is only its buttons,
+        // with no fade behind them.
+        .scrollEdgeEffectHidden(tabsPosition == .bottom, for: .top)
+        // Inside the bottom bar's inset, so it floats above the bar.
+        .statusBanner($banner)
+        // Or along the bottom, where the stories scroll beneath them.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if tabsPosition == .bottom {
+                bottomPillBar
             }
         }
         // Cards sit on the grouped background, as the Save To sheet's rows do.
         .themedScreenBackground(grouped: storyStyle == .cards)
         .environment(\.storyStyle, storyStyle)
         .onAppear { markTabReselectStop(depth: path.count) }
-        .statusBanner($banner)
         // Coming back to a feed between threads is the natural pause to ask.
         .requestsReviewWhenDue()
         .sheet(isPresented: $isEditingTabs) {
@@ -147,24 +208,29 @@ struct StoryFeedView: View {
                 Color.clear.frame(width: 1, height: 1)
                     .accessibilityHidden(true)
             }
-            ToolbarItem(placement: .topBarLeading) {
-                // Says whose stories these are once the large title has
-                // scrolled away.
-                Text("Hacker News by Huck")
-                    .font(.headline)
-                    .fixedSize()
-                    .opacity(isTitleInBar ? 1 : 0)
-                    .accessibilityHidden(!isTitleInBar)
-                    .accessibilityAddTraits(.isHeader)
+            // With the tabs along the bottom, the bar is only its buttons.
+            if showsLargeTitle {
+                ToolbarItem(placement: .topBarLeading) {
+                    // Says whose stories these are once the large title has
+                    // scrolled away.
+                    Text("Hacker News by Huck")
+                        .font(.headline)
+                        .fixedSize()
+                        .opacity(isTitleInBar ? 1 : 0)
+                        .accessibilityHidden(!isTitleInBar)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
-            .sharedBackgroundVisibility(.hidden)
         }
     }
 
-    /// The tabs as pages side by side, swiped between. The title and pills
-    /// are drawn once, over the pages, so they stay put as the pages slide;
-    /// each page leaves room for them at its top and they scroll away with
-    /// whichever page is showing.
+    /// The tabs as pages side by side, swiped between. With the pills on
+    /// top, the title and pills are drawn once, over the pages, so they stay
+    /// put as the pages slide; each page leaves room for them at its top and
+    /// they scroll away with whichever page is showing. With the pills in
+    /// the bottom bar, each page has its own title, and the tabs' editor is
+    /// the last page.
     private var pager: some View {
         ZStack(alignment: .top) {
             ScrollView(.horizontal) {
@@ -174,16 +240,25 @@ struct StoryFeedView: View {
                             tab: pill.tab,
                             path: $path,
                             allowsSwipeActions: false,
-                            contentTopInset: headerHeight,
+                            contentTopInset: showsLargeTitle ? headerHeight : 0,
                             onScroll: { noteScroll(to: $0, of: pill.tab) },
                             hide: hide
                         ) {
-                            Color.clear
-                                .frame(height: headerHeight)
-                                .listRowInsets(EdgeInsets())
-                                .listRowSeparator(.hidden)
-                                .accessibilityHidden(true)
-                                .id(FeedPage<EmptyView>.topRowID)
+                            if showsLargeTitle {
+                                Color.clear
+                                    .frame(height: headerHeight)
+                                    .listRowInsets(EdgeInsets())
+                                    .listRowSeparator(.hidden)
+                                    .accessibilityHidden(true)
+                                    .id(FeedPage<EmptyView>.topRowID)
+                            } else {
+                                // Each page's own title, naming it, which
+                                // slides with the page.
+                                largeTitle(pill.title, for: pill.tab)
+                                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                                    .listRowSeparator(.hidden)
+                                    .id(FeedPage<EmptyView>.topRowID)
+                            }
                         }
                         // The pager runs under the bars, which takes their insets
                         // from the pages; each list is handed them back, so its
@@ -191,52 +266,68 @@ struct StoryFeedView: View {
                         .safeAreaPadding(.top, barInsets.top)
                         .safeAreaPadding(.bottom, barInsets.bottom)
                         .containerRelativeFrame([.horizontal, .vertical])
-                        .id(pill.tab)
+                        .id(PagerPage.tab(pill.tab))
+                    }
+                    if showsEditPage {
+                        FeedTabsEditor(selection: editorSelection, isPage: true)
+                            .safeAreaPadding(.top, barInsets.top)
+                            .safeAreaPadding(.bottom, barInsets.bottom)
+                            .containerRelativeFrame([.horizontal, .vertical])
+                            .id(PagerPage.editTabs)
                     }
                 }
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: pagePosition)
+            // A slide that's stopped short of its page, or taken over by a
+            // drag, no longer holds the pager to it.
+            .onScrollPhaseChange { _, phase in
+                if phase == .idle || phase == .interacting { pagerTarget = nil }
+            }
             .scrollIndicators(.hidden)
             .ignoresSafeArea()
 
-            FloatingFeedHeader(offsets: scrollOffsets, tab: tab, topInset: barInsets.top) {
-                VStack(spacing: 0) {
-                    largeTitle
-                        .padding(.horizontal, 16)
-                        // Drags on the title scroll the page beneath it.
-                        .allowsHitTesting(false)
-                    pillBar
+            // With the tabs along the bottom, each page has its own title,
+            // and the top bar is only its buttons, with no fade behind them.
+            if showsLargeTitle {
+                FloatingFeedHeader(offsets: scrollOffsets, tab: tab, topInset: barInsets.top) {
+                    VStack(spacing: 0) {
+                        largeTitle("Huck", for: tab)
+                            .padding(.horizontal, 16)
+                            // Drags on the title scroll the page beneath it.
+                            .allowsHitTesting(false)
+                        pillBar
+                    }
+                    // Its own height, not whatever's left of the screen.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        headerHeight = $0
+                    }
                 }
-                // Its own height, not whatever's left of the screen.
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                    headerHeight = $0
-                }
-            }
 
-            // The fade under the bar. A list nested in the pager gets a hard
-            // edge from the system rather than the soft one a lone list has,
-            // so the system's is hidden and this stands in for it, over the
-            // title and pills as well as the stories.
-            Rectangle()
-                .fill(storyStyle == .cards ? .themeGroupedBackground : .themeBackground)
-                .mask {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black, location: 0.7),
-                            .init(color: .clear, location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                }
-                // A little past the bar, over the space above the title.
-                .frame(height: barInsets.top + 8)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
+                // The fade under the bar. A list nested in the pager gets a hard
+                // edge from the system rather than the soft one a lone list has,
+                // so the system's is hidden and this stands in for it, over the
+                // title and pills as well as the stories.
+                Rectangle()
+                    .fill(storyStyle == .cards ? .themeGroupedBackground : .themeBackground)
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black, location: 0.7),
+                                .init(color: .clear, location: 1),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+                    // A little past the bar, over the space above the title.
+                    .frame(height: barInsets.top + 8)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
         }
         // The fade above stands in for the system's.
         .scrollEdgeEffectHidden(true, for: .top)
@@ -252,18 +343,45 @@ struct StoryFeedView: View {
 
     private var pillBar: some View {
         PillTabBar(tabs: pills, selection: pillSelection) {
-            isEditingTabs = true
+            editTabs()
         }
         .padding(.bottom, 4)
     }
 
+    /// The same pills as a bar along the bottom of the screen, in a Liquid
+    /// Glass capsule the stories scroll under. Pills scrolled past its ends
+    /// are clipped to its rounded sides.
+    private var bottomPillBar: some View {
+        PillTabBar(
+            tabs: pills,
+            selection: pillSelection,
+            insets: EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8),
+            spacing: 8,
+            centersSelection: true,
+            isEditSelected: showsEditPage && isOnEditPage
+        ) {
+            editTabs()
+        }
+        .clipShape(.capsule)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 4)
+    }
+
+    /// Whether the feed's large title is "Huck", one title over all the
+    /// pages with the pills under it. With the pills in the bottom bar,
+    /// each page's title names its tab instead, and the top bar is only
+    /// its buttons.
+    private var showsLargeTitle: Bool { tabsPosition == .top }
+
     /// The large title, which scrolls with the feed and sits a little below
     /// the bar. Under it, when filters are narrowing the feed, it says how,
     /// so missing stories are never a mystery. Saves aren't filtered.
-    private var largeTitle: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Huck")
-                .font(.largeTitle.bold())
+    private func largeTitle(_ title: LocalizedStringKey, for pageTab: FeedTab) -> some View {
+        let showsSaves = if case .feed = pageTab { false } else { true }
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .pageTitleFont()
                 .accessibilityAddTraits(.isHeader)
             if !showsSaves, let description = filters.activeDescription {
                 Text(description)
@@ -301,6 +419,12 @@ struct StoryFeedView: View {
             interactionStore.setHidden(false, for: story.id)
         }
     }
+}
+
+/// A page of the feed's pager: a tab, or the tabs' editor after them.
+private enum PagerPage: Hashable {
+    case tab(FeedTab)
+    case editTabs
 }
 
 /// How far each of the feed's pages has scrolled.
@@ -633,7 +757,7 @@ private struct FeedPage<Header: View>: View {
 /// left out by the feed instead. The row reports the author once the story's
 /// details arrive (`onAuthorKnown`), and the feed changes only if they're
 /// blocked. A story loading therefore redraws its own row, not the feed.
-private struct FeedStoryRow: View {
+private struct FeedStoryRow: View, Equatable {
     let story: StoryModel
     @Binding var path: NavigationPath
     /// Whether the row swipes for its actions. When it doesn't, a swipe turns
@@ -652,6 +776,20 @@ private struct FeedStoryRow: View {
     @Environment(InteractionStore.self) private var interactionStore
     @AppStorage(FeedSettings.showsFavoriteButtonKey) private var showsFavoriteButton = false
     @Environment(RecentlyViewedStore.self) private var recentlyViewedStore
+
+    /// Rows are handed fresh closures whenever the feed above redraws, as
+    /// it does on each turn of the page or tap of a pill, and closures
+    /// can't be compared, so without this every row of every page loaded
+    /// redraws with it. The closures do the same each time, and the story
+    /// and settings it reads still redraw it as they change. SwiftUI goes
+    /// by this on its own; `.equatable()` isn't used, since its wrapper
+    /// keeps the card's list-row settings, its hidden divider among them,
+    /// from reaching the list.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.story === rhs.story
+            && lhs.allowsSwipeActions == rhs.allowsSwipeActions
+            && (lhs.removeFromCollection == nil) == (rhs.removeFromCollection == nil)
+    }
 
     var body: some View {
         withSwipeActions(

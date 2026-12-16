@@ -41,6 +41,17 @@ extension PillTab {
 struct PillTabBar<Tab: PillTab>: View {
     let tabs: [Tab]
     @Binding var selection: Tab
+    /// The space around the pills: at the strip's ends, and kept beside a
+    /// pill scrolled into view, and above and below them.
+    var insets = EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16)
+    /// The space between pills.
+    var spacing: CGFloat = 10
+    /// Whether the strip scrolls to keep the selected pill in its middle,
+    /// as far as its ends allow, rather than only as far as shows it whole.
+    var centersSelection = false
+    /// Whether the edit pill stands selected in place of a tab, as when the
+    /// tabs' editor is the page showing.
+    var isEditSelected = false
     /// Adds a last pill, a pencil, that runs this to edit the tabs.
     var onEdit: (() -> Void)?
 
@@ -52,17 +63,20 @@ struct PillTabBar<Tab: PillTab>: View {
 
     /// Where the strip is scrolled, and how much of it shows.
     @State private var scrollPosition = ScrollPosition()
-    @State private var stripGeometry: StripGeometry?
+    /// Kept out of the view's state: it changes every frame the strip
+    /// scrolls, and is only read when scrolling it, so it needn't redraw.
+    @State private var strip = StripGeometryBox()
     /// Each pill's frame along the strip, for scrolling the selected one
     /// into view.
     @State private var pillFrames: [Tab: CGRect] = [:]
+    @State private var editPillFrame: CGRect?
 
     var body: some View {
         let background = ThemeStyle(role: .background).resolve(in: environment).resolve(in: environment)
         let unselectedFill = PillTabColors.unselectedFill(on: background)
         let unselectedSymbol = PillTabColors.unselectedSymbol(on: unselectedFill)
         ScrollView(.horizontal) {
-            HStack(spacing: 10) {
+            HStack(spacing: spacing) {
                 ForEach(tabs, id: \.self) { tab in
                     pill(for: tab, unselectedFill: Color(unselectedFill), unselectedSymbol: Color(unselectedSymbol))
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stripSpace)) } action: {
@@ -71,18 +85,19 @@ struct PillTabBar<Tab: PillTab>: View {
                 }
                 if let onEdit {
                     editPill(action: onEdit, fill: Color(unselectedFill), symbol: Color(unselectedSymbol))
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stripSpace)) } action: {
+                            editPillFrame = $0
+                        }
                 }
             }
-            .padding(.horizontal, Self.margin)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
+            .padding(insets)
             .coordinateSpace(.named(Self.stripSpace))
         }
         .scrollPosition($scrollPosition)
         .onScrollGeometryChange(for: StripGeometry.self) { geometry in
             StripGeometry(visibleRect: geometry.visibleRect, contentWidth: geometry.contentSize.width)
         } action: { old, geometry in
-            stripGeometry = geometry
+            strip.geometry = geometry
             // Laid out anew at another width — first shown, or the screen
             // resized — the selected pill is found a place again.
             if old.visibleRect.width != geometry.visibleRect.width {
@@ -94,49 +109,75 @@ struct PillTabBar<Tab: PillTab>: View {
         // Animate the pills for selection changes that come from outside the
         // strip — a swipe of a pager below it, say — not just from taps.
         .animation(.snappy(duration: 0.3), value: selection)
+        .animation(.snappy(duration: 0.3), value: isEditSelected)
         // Keeps the selected pill on screen, however it was chosen. Read from
         // its frame rather than the selection, so it goes by the pill's
         // width once selected, title and all.
-        .onChange(of: pillFrames[selection], initial: true) { old, _ in
+        .onChange(of: selectedFrame, initial: true) { old, _ in
             revealSelection(animated: old != nil)
         }
     }
 
     /// Scrolls the strip only as far as it takes to show the selected pill
     /// whole, with the strip's margin beside it. A pill already in full
-    /// view leaves the strip where it is.
+    /// view leaves the strip where it is. Or, when `centersSelection` is
+    /// set, scrolls it to the strip's middle, stopping at the strip's ends,
+    /// so the first pills stay at the leading edge.
     private func revealSelection(animated: Bool) {
         // Nothing to go by until the strip has been laid out at a width that
         // holds the pill. It's laid out narrower while offscreen, say, behind
         // a pushed page, and a scroll asked for then lands later, once it's
         // full width.
-        guard let frame = pillFrames[selection], let strip = stripGeometry,
-              strip.visibleRect.width >= frame.width + 2 * Self.margin else { return }
+        guard let frame = selectedFrame, let strip = strip.geometry,
+              strip.visibleRect.width >= frame.width + 2 * margin else { return }
         let visible = strip.visibleRect
         let target: CGFloat
-        if frame.minX - Self.margin < visible.minX {
-            target = frame.minX - Self.margin
-        } else if frame.maxX + Self.margin > visible.maxX {
-            target = frame.maxX + Self.margin - visible.width
+        if centersSelection {
+            target = frame.midX - visible.width / 2
+        } else if frame.minX - margin < visible.minX {
+            target = frame.minX - margin
+        } else if frame.maxX + margin > visible.maxX {
+            target = frame.maxX + margin - visible.width
         } else {
             return
         }
         let x = min(max(target, 0), max(strip.contentWidth - visible.width, 0))
         withAnimation(animated ? .snappy(duration: 0.3) : nil) {
             scrollPosition.scrollTo(x: x)
+        } completion: {
+            finishReveal(at: x)
         }
     }
 
-    /// The space at either end of the strip, and kept beside a pill
-    /// scrolled into view.
-    private static var margin: CGFloat { 16 }
+    /// Finishes a scroll to the strip's end that was asked for while a pill
+    /// grew: the scroll view stops it where the strip ended then, and takes
+    /// its full length only a moment after the pill's done growing. Asked
+    /// for by its edge, since the same point again reads as no change.
+    private func finishReveal(at x: CGFloat) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard let strip = strip.geometry, abs(strip.visibleRect.minX - x) > 0.5,
+                  x >= strip.contentWidth - strip.visibleRect.width - 0.5 else { return }
+            withAnimation(.snappy(duration: 0.2)) {
+                scrollPosition.scrollTo(edge: .trailing)
+            }
+        }
+    }
+
+    /// The frame of the pill standing selected, the edit pill's included.
+    private var selectedFrame: CGRect? {
+        isEditSelected ? editPillFrame : pillFrames[selection]
+    }
+
+    /// The space kept beside a pill scrolled into view.
+    private var margin: CGFloat { insets.leading }
     private static var stripSpace: String { "pillStrip" }
 
     /// A single tab pill. Unselected it shows only its symbol on a neutral fill;
     /// selected it fills with a soft take on the tab's color and expands to
     /// include the title.
     private func pill(for tab: Tab, unselectedFill: Color, unselectedSymbol: Color) -> some View {
-        let selected = selection == tab
+        let selected = !isEditSelected && selection == tab
         let fill = selected ? tab.resolvedSelectedFill(in: environment) : unselectedFill
         return Button {
             withAnimation(.snappy(duration: 0.3)) { selection = tab }
@@ -161,17 +202,29 @@ struct PillTabBar<Tab: PillTab>: View {
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 
-    /// The last pill, a pencil drawn as a tab that isn't selected, which
-    /// opens the tabs' editor.
+    /// The last pill, a pencil drawn as a tab, which opens the tabs'
+    /// editor. Selected, when the editor is a page showing, it fills grey
+    /// and spells out its title as a tab does.
     private func editPill(action: @escaping () -> Void, fill: Color, symbol: Color) -> some View {
-        Button(action: action) {
-            capsule(selected: false, fill: fill) {
-                Image(systemName: "pencil")
-                    .foregroundStyle(symbol)
+        let selected = isEditSelected
+        return Button {
+            withAnimation(.snappy(duration: 0.3)) { action() }
+        } label: {
+            capsule(selected: selected, fill: selected ? Color(.systemGray) : fill) {
+                HStack(spacing: size.iconSpacing) {
+                    Image(systemName: "pencil")
+                    if selected {
+                        Text("Edit Tabs")
+                            .fontWeight(.semibold)
+                            .fixedSize()
+                    }
+                }
+                .foregroundStyle(selected ? Color.white : symbol)
             }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Edit Tabs")
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 
     /// A pill's content in its capsule, at the chosen size.
@@ -196,6 +249,12 @@ struct PillTabBar<Tab: PillTab>: View {
 private struct StripGeometry: Equatable {
     var visibleRect: CGRect
     var contentWidth: CGFloat
+}
+
+/// The strip's latest geometry, in a plain reference that SwiftUI doesn't
+/// observe, so writing it redraws nothing.
+private final class StripGeometryBox {
+    var geometry: StripGeometry?
 }
 
 #Preview {

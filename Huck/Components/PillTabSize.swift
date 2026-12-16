@@ -82,7 +82,7 @@ enum PillTabSize: String, CaseIterable, Identifiable {
     var minHeight: CGFloat? {
         switch self {
         case .small: nil
-        case .medium: 38
+        case .medium: 40
         }
     }
 

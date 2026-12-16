@@ -15,6 +15,10 @@ import SwiftUI
 struct FeedTabsEditor: View {
     /// The tab on screen, which a new collection takes over.
     @Binding var selection: FeedTab
+    /// Whether it's a page of the feed's pager rather than a sheet: no Done
+    /// button, and its title a large one at the top of its list, as the
+    /// feed's pages have.
+    var isPage = false
 
     @AppStorage(FeedTabLayout.storageKey) private var layout = FeedTabLayout()
     @Environment(CollectionsStore.self) private var collectionsStore
@@ -31,69 +35,90 @@ struct FeedTabsEditor: View {
     }
 
     var body: some View {
+        if isPage {
+            editor
+        } else {
+            NavigationStack {
+                editor
+                    .navigationTitle("Edit Tabs")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(role: .confirm) { dismiss() }
+                        }
+                    }
+            }
+        }
+    }
+
+    private var editor: some View {
         let arrangement = arrangement
-        NavigationStack {
-            List {
-                Group {
-                    Section {
-                        ForEach(arrangement.shown, id: \.tab) { pill in
+        return List {
+            if isPage {
+                Section {
+                    Text("Edit Tabs")
+                        .pageTitleFont()
+                        .accessibilityAddTraits(.isHeader)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+                }
+                .listSectionMargins(.horizontal, 0)
+            }
+            Group {
+                Section {
+                    ForEach(arrangement.shown, id: \.tab) { pill in
+                        row(for: pill) {
+                            editButton(adds: false) { hide(pill.tab) }
+                                // The bar keeps at least one tab.
+                                .disabled(arrangement.shown.count == 1)
+                        }
+                    }
+                    .onMove(perform: move)
+                } header: {
+                    Text("Tabs")
+                } footer: {
+                    Text("Drag to reorder.")
+                }
+
+                if !arrangement.hidden.isEmpty {
+                    Section("More Tabs") {
+                        ForEach(arrangement.hidden, id: \.tab) { pill in
                             row(for: pill) {
-                                editButton(adds: false) { hide(pill.tab) }
-                                    // The bar keeps at least one tab.
-                                    .disabled(arrangement.shown.count == 1)
-                            }
-                        }
-                        .onMove(perform: move)
-                    } header: {
-                        Text("Tabs")
-                    } footer: {
-                        Text("Drag to reorder.")
-                    }
-
-                    if !arrangement.hidden.isEmpty {
-                        Section("More Tabs") {
-                            ForEach(arrangement.hidden, id: \.tab) { pill in
-                                row(for: pill) {
-                                    editButton(adds: true) { show(pill.tab) }
-                                }
+                                editButton(adds: true) { show(pill.tab) }
                             }
                         }
                     }
+                }
 
-                    Section {
-                        Button {
-                            isNamingNewCollection = true
-                        } label: {
-                            Label("New Collection", systemImage: "folder.badge.plus")
-                        }
-                        .disabled(!collectionsStore.canCreateCollection)
+                Section {
+                    Button {
+                        isNamingNewCollection = true
+                    } label: {
+                        Label("New Collection", systemImage: "folder.badge.plus")
                     }
-                }
-                .themedRowBackground()
-            }
-            // Always editing, so the tabs on the bar show their drag handles.
-            .environment(\.editMode, .constant(.active))
-            .themedScreenBackground()
-            .navigationTitle("Edit Tabs")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .confirm) { dismiss() }
+                    .disabled(!collectionsStore.canCreateCollection)
                 }
             }
-            .confirmsCollectionDeletion(of: $collectionToDelete)
-            .alert("New Collection", isPresented: $isNamingNewCollection) {
-                TextField("Name", text: $newCollectionName)
-                Button("Cancel", role: .cancel) { newCollectionName = "" }
-                Button("Create") {
-                    if let collection = collectionsStore.createCollection(named: newCollectionName) {
-                        selection = .collection(collection.id)
-                    }
-                    newCollectionName = ""
+            .themedRowBackground()
+        }
+        // As a page, its title sits where the feed pages' titles do.
+        .contentMargins(.top, isPage ? 0 : nil, for: .scrollContent)
+        // Always editing, so the tabs on the bar show their drag handles.
+        .environment(\.editMode, .constant(.active))
+        .themedScreenBackground()
+        .confirmsCollectionDeletion(of: $collectionToDelete)
+        .alert("New Collection", isPresented: $isNamingNewCollection) {
+            TextField("Name", text: $newCollectionName)
+            Button("Cancel", role: .cancel) { newCollectionName = "" }
+            Button("Create") {
+                if let collection = collectionsStore.createCollection(named: newCollectionName) {
+                    selection = .collection(collection.id)
                 }
-            } message: {
-                Text("Choose a name for your collection.")
+                newCollectionName = ""
             }
+        } message: {
+            Text("Choose a name for your collection.")
         }
     }
 
