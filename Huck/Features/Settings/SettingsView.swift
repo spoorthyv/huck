@@ -114,27 +114,28 @@ struct SettingsView: View {
                             color: .indigo,
                             selection: $appTheme
                         )
+                    }
+
+                    // How the feed's page is laid out: its tabs, its title,
+                    // and which stories it lists.
+                    Section {
+                        SettingsMenuPicker(
+                            title: "Tabs Position",
+                            systemImage: feedTabsPosition.systemImage,
+                            color: .indigo,
+                            selection: $feedTabsPosition
+                        )
                         SettingsMenuPicker(
                             title: "Tab Size",
                             systemImage: "capsule",
                             color: .teal,
                             selection: $pillTabSize
                         )
-                    }
-
-                    Section {
-                        Toggle(isOn: hidesRead) {
+                        Toggle(isOn: $showsFeedTitle) {
                             Label {
-                                Text("Hide Read")
+                                Text("Feed Title")
                             } icon: {
-                                SettingsIcon(systemImage: "eye.slash", color: .indigo)
-                            }
-                        }
-                        Toggle(isOn: $displayStoryDomain) {
-                            Label {
-                                Text("Display Story Domain")
-                            } icon: {
-                                SettingsIcon(systemImage: "globe", color: .blue)
+                                SettingsIcon(systemImage: "textformat.size", color: .teal)
                             }
                         }
                         // Swiping a story then turns the page instead, so its
@@ -146,28 +147,20 @@ struct SettingsView: View {
                                 SettingsIcon(systemImage: "arrow.left.and.right", color: .purple)
                             }
                         }
-                        Toggle(isOn: $showsFeedTitle) {
+                        Toggle(isOn: hidesRead) {
                             Label {
-                                Text("Feed Title")
+                                Text("Hide Read")
                             } icon: {
-                                SettingsIcon(systemImage: "textformat.size", color: .teal)
+                                SettingsIcon(systemImage: "eye.slash", color: .indigo)
                             }
                         }
-                        // The bookmark's save sheet is then a long press on
-                        // the story, or a swipe, away.
-                        Toggle(isOn: $showsFavoriteButton) {
-                            Label {
-                                Text("Favorite Button on Stories")
-                            } icon: {
-                                SettingsIcon(systemImage: "heart.fill", color: .red)
-                            }
-                        }
-                        SettingsMenuPicker(
-                            title: "Tabs Position",
-                            systemImage: feedTabsPosition.systemImage,
-                            color: .indigo,
-                            selection: $feedTabsPosition
-                        )
+                    } header: {
+                        Text("Feed Layout")
+                    }
+
+                    // How each story looks in the feed, and what tapping it
+                    // opens.
+                    Section {
                         SettingsMenuPicker(
                             title: "Story Style",
                             systemImage: "rectangle.grid.1x2",
@@ -189,6 +182,22 @@ struct SettingsView: View {
                                 selection: $thumbnailPosition
                             )
                         }
+                        Toggle(isOn: $displayStoryDomain) {
+                            Label {
+                                Text("Display Story Domain")
+                            } icon: {
+                                SettingsIcon(systemImage: "globe", color: .blue)
+                            }
+                        }
+                        // The bookmark's save sheet is then a long press on
+                        // the story, or a swipe, away.
+                        Toggle(isOn: $showsFavoriteButton) {
+                            Label {
+                                Text("Favorite Button on Stories")
+                            } icon: {
+                                SettingsIcon(systemImage: "heart.fill", color: .red)
+                            }
+                        }
                         // The thumbnail opens the other.
                         SettingsMenuPicker(
                             title: "Title Opens",
@@ -197,7 +206,7 @@ struct SettingsView: View {
                             selection: $titleTapAction
                         )
                     } header: {
-                        Text("Feed Appearance")
+                        Text("Stories")
                     }
 
                     Section {
