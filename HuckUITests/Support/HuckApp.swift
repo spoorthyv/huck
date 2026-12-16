@@ -17,14 +17,17 @@ extension XCUIApplication {
         return app
     }
 
-    /// A button in the feed's top bar: Search, Account, or More for its •••
-    /// menu.
+    /// One of the feed's buttons: Search, Account, or More for its •••
+    /// menu. With the tabs along the bottom they're in the top bar; with
+    /// the tabs on top, in a bar along the bottom, so they're found by
+    /// their identifier wherever they are.
     @MainActor
     func toolbarButton(_ label: String) -> XCUIElement {
-        navigationBars.buttons[label].firstMatch
+        buttons.matching(identifier: label).firstMatch
     }
 
-    /// Opens the feed's ••• menu and taps `item`: New Post or Settings.
+    /// Opens the feed's ••• menu, there with the tabs along the bottom, and
+    /// taps `item`: New Post or Settings.
     @MainActor
     func tapMenuItem(_ item: String) {
         toolbarButton("More").tap()
@@ -33,10 +36,17 @@ extension XCUIApplication {
         button.tap()
     }
 
-    /// Closes the page open as a sheet over the feed.
+    /// Closes the page open over the feed: a sheet, with the feed's tabs
+    /// along the bottom, or, with them on top, a page in the tab bar,
+    /// left for the News Feed.
     @MainActor
     func closeSheet() {
-        buttons["Close"].firstMatch.tap()
+        let close = buttons["Close"].firstMatch
+        if close.exists {
+            close.tap()
+        } else {
+            buttons.matching(identifier: "News Feed").firstMatch.tap()
+        }
     }
 
     /// Searches Users for `username` and opens their profile, from the feed.
@@ -63,18 +73,19 @@ extension XCUIApplication {
         buttons.matching(NSPredicate(format: "identifier == 'pillTab' AND label == %@", title)).firstMatch
     }
 
-    /// Drags a pill strip left until `pill`, past the screen's edge, can be
-    /// tapped.
+    /// Drags a pill strip left until `pill`, past the screen's edge, is
+    /// wholly on screen. Asked whether it's hittable while off screen, a
+    /// pill fails the test rather than answering, so it goes by the frame.
     @MainActor
     func revealPill(_ pill: XCUIElement) {
         let window = windows.firstMatch
-        for _ in 0..<4 where !pill.isHittable {
+        for _ in 0..<4 where !window.frame.contains(pill.frame) {
             let y = pill.frame.midY
             let start = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.width * 0.8, dy: y))
             let end = start.withOffset(CGVector(dx: -window.frame.width * 0.5, dy: 0))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         }
-        XCTAssertTrue(pill.isHittable, "\(pill.label) never scrolled into view")
+        XCTAssertTrue(window.frame.contains(pill.frame), "\(pill.label) never scrolled into view")
     }
 
     /// Drags the content up by `distance`, holding before lifting so it stops

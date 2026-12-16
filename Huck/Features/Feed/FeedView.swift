@@ -7,9 +7,12 @@
 
 import SwiftUI
 
-/// The app's one screen: the feed, with Search and the account at the top
-/// right, and New Post and Settings in a ••• menu at the top left. Each
-/// opens as a sheet.
+/// The app's front: the feed, and the pages beside it. With the feed's tabs
+/// along the bottom, Search and the account sit at the top right, and New
+/// Post and Settings in a ••• menu at the top left, each opening as a
+/// sheet. With its tabs on top, the top bar is empty, and the feed, the
+/// account, Search and Settings are pages switched between from a small
+/// glass tab bar along the bottom.
 struct FeedView: View {
     @State private var path = NavigationPath()
 
@@ -20,35 +23,52 @@ struct FeedView: View {
     /// The page open over the feed, if any.
     @State private var sheet: FeedSheet?
 
+    /// The page showing, with the tabs on top.
+    @State private var page: FeedSheet?
+
     /// The search sheet's query, kept between visits.
     @State private var searchText = ""
+
+    /// Whether the keyboard is up, which the tab bar goes behind, as the
+    /// system's does, rather than riding up over Search's field.
+    @State private var isKeyboardShown = false
 
     /// Links opened from outside the app, which open in the feed.
     @Environment(LinkRouter.self) private var linkRouter
 
+    /// Where the feed's tabs are, which decides where its buttons go.
+    @AppStorage(FeedTabsPosition.storageKey) private var tabsPosition: FeedTabsPosition = .top
+
     var body: some View {
+        Group {
+            if tabsPosition == .top {
+                pages
+            } else {
+                feed
+            }
+        }
+        .sheet(item: $sheet) { sheet in
+            pageView(sheet)
+        }
+        // A link from outside opens in the feed, so the page over it, or
+        // showing in its place, gets out of the way.
+        .onChange(of: linkRouter.pending) { _, pending in
+            if pending != nil {
+                sheet = nil
+                page = nil
+            }
+        }
+    }
+
+    private var feed: some View {
         // Side by side when there's room: the feed on the left, the comments of
         // the story opened from it on the right. Restored under a new ID, as
         // paths saved by the old home page could start with a pushed feed.
         ThreadSplitNavigation(restorationID: "feedRoot", path: $path, opensRoutedLinks: true) {
             StoryFeedView(selection: $feedTab, path: $path)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Menu("More", systemImage: "ellipsis") {
-                            FeedMenu(path: $path, sheet: $sheet)
-                                // Icons match their text, not the app's orange tint.
-                                .tint(.primary)
-                        }
-                        .accessibilityIdentifier("More")
-                    }
-                    // Separate items, which still share one glass capsule.
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Search", systemImage: "magnifyingglass") { sheet = .search }
-                            .accessibilityIdentifier("Search")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Account", systemImage: "person.crop.circle") { sheet = .account }
-                            .accessibilityIdentifier("Account")
+                    if tabsPosition == .bottom {
+                        topBarButtons
                     }
                 }
                 .navigationDestination(for: ItemNavigation.self) { navigation in
@@ -56,26 +76,163 @@ struct FeedView: View {
                 }
         }
         .storyActionsEnabled()
-        .sheet(item: $sheet) { sheet in
-            Group {
-                switch sheet {
-                case .search: SearchView(searchText: $searchText, feedTab: feedTab)
-                case .account: AccountView()
-                case .settings: SettingsView()
-                case .debug: DebugView()
-                }
+    }
+
+    /// The feed and the pages switched between from the tab bar. The feed
+    /// stays put while another page shows, so it's where it was left.
+    private var pages: some View {
+        ZStack {
+            feed
+                .opacity(page == nil ? 1 : 0)
+                .allowsHitTesting(page == nil)
+                .accessibilityHidden(page != nil)
+            if let page {
+                pageView(page)
+                    // A page in its tab, not a sheet, has nothing to close.
+                    .environment(\.closesAsSheet, false)
             }
-            .tint(.primary)
         }
-        // A link from outside opens in the feed, so the page over it gets out
-        // of the way.
-        .onChange(of: linkRouter.pending) { _, pending in
-            if pending != nil { sheet = nil }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !isKeyboardShown {
+                FeedTabBar(page: $page)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            isKeyboardShown = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            isKeyboardShown = false
+        }
+    }
+
+    private func pageView(_ page: FeedSheet) -> some View {
+        Group {
+            switch page {
+            case .search: SearchView(searchText: $searchText, feedTab: feedTab)
+            case .account: AccountView()
+            case .settings: SettingsView()
+            case .debug: DebugView()
+            }
+        }
+        .tint(.primary)
+    }
+}
+
+extension FeedView {
+    /// The ••• menu at the top left, and Search and the account at the
+    /// top right.
+    @ToolbarContentBuilder
+    private var topBarButtons: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Menu("More", systemImage: "ellipsis") {
+                FeedMenu(path: $path, sheet: $sheet)
+                    // Icons match their text, not the app's orange tint.
+                    .tint(.primary)
+            }
+            .accessibilityIdentifier("More")
+        }
+        // Separate items, which still share one glass capsule.
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Search", systemImage: "magnifyingglass") { sheet = .search }
+                .accessibilityIdentifier("Search")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Account", systemImage: "person.crop.circle") { sheet = .account }
+                .accessibilityIdentifier("Account")
         }
     }
 }
 
-/// The pages the feed's toolbar opens as sheets.
+/// The tab bar along the bottom, with the feed's tabs on top: icons alone,
+/// in a small Liquid Glass capsule the pages scroll beneath, for the News
+/// Feed, the account and Settings, and Debug when it's on. The page showing
+/// sits on a wider pill that slides between tabs. Search is split off into
+/// its own glass circle beside it.
+private struct FeedTabBar: View {
+    /// The page showing; `nil` for the feed.
+    @Binding var page: FeedSheet?
+
+    /// Debug mode, switched on in Settings. Re-checked against the build, so a
+    /// setting left on while developing never shows in a release build.
+    @AppStorage(DebugMode.enabledKey) private var isDebugModeEnabled = false
+
+    @Namespace private var selection
+
+    /// The bar's height, which the Search circle matches.
+    private static let height: CGFloat = 52
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
+                tab("News Feed", systemImage: "newspaper", for: nil)
+                tab("Account", systemImage: "person", for: .account)
+                tab("Settings", systemImage: "gearshape", for: .settings)
+                if isDebugModeEnabled, DebugMode.isAvailable {
+                    tab("Debug", systemImage: "ladybug", for: .debug)
+                }
+            }
+            .padding(4)
+            .frame(height: Self.height)
+            .glassEffect(.regular.interactive(), in: .capsule)
+
+            searchButton
+        }
+        .padding(.bottom, 4)
+    }
+
+    /// One of the bar's tabs: its icon alone, its title read by VoiceOver.
+    private func tab(_ title: String, systemImage: String, for target: FeedSheet?) -> some View {
+        let isSelected = page == target
+        return Button {
+            withAnimation(.snappy(duration: 0.25)) { page = target }
+        } label: {
+            Image(systemName: systemImage)
+                .symbolVariant(isSelected ? .fill : .none)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .frame(width: 60, height: Self.height - 8)
+                .background {
+                    if isSelected {
+                        Capsule()
+                            .fill(Color.primary.opacity(0.12))
+                            .matchedGeometryEffect(id: "selection", in: selection)
+                    }
+                }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(LocalizedStringKey(title))
+        .accessibilityIdentifier(title)
+        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
+    }
+
+    /// Search, in its own glass circle at the end of the bar.
+    private var searchButton: some View {
+        let isSelected = page == .search
+        return Button {
+            withAnimation(.snappy(duration: 0.25)) { page = .search }
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 19, weight: isSelected ? .bold : .medium))
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .frame(width: Self.height, height: Self.height)
+                .background {
+                    if isSelected {
+                        Circle().fill(Color.primary.opacity(0.12)).padding(4)
+                    }
+                }
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("Search")
+        .accessibilityIdentifier("Search")
+        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+/// The pages the feed's buttons open: as sheets with the feed's tabs along
+/// the bottom, in its place with them on top.
 private enum FeedSheet: String, Identifiable {
     case search
     case account
@@ -130,17 +287,26 @@ private struct FeedMenu: View {
 }
 
 /// A close button for a page shown as a sheet. Put it on the root of the
-/// page's navigation stack.
+/// page's navigation stack. Shown in a tab instead, the page has none.
 private struct SheetCloseButton: ViewModifier {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.closesAsSheet) private var closesAsSheet
 
     func body(content: Content) -> some View {
         content.toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(role: .close) { dismiss() }
+            if closesAsSheet {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                }
             }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Whether a page is shown as a sheet, with a button to close it, rather
+    /// than in a tab.
+    @Entry var closesAsSheet = true
 }
 
 extension View {

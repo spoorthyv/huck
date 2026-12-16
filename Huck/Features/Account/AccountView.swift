@@ -34,6 +34,12 @@ struct AccountView: View {
             .navigationDestination(for: ItemNavigation.self) { navigation in
                 StoryDetailsView(from: navigation, path: $path)
             }
+            // New Post at the top right, beside the overflow button.
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NewPostButton(path: $path)
+                }
+            }
             // Present signed in or out, so the overflow button never
             // shifts position underneath a tap.
             .toolbarOverflowMenu {
@@ -93,4 +99,20 @@ struct AccountView: View {
 
 #Preview {
     // AccountView(authenticatedUser: "jasbury")
+}
+
+/// Starts a new post, which opens on the account's page once it's
+/// submitted. Its own view so it reads `composeNewPost` from inside the
+/// navigation stack, where `storyActionsEnabled()` supplies it.
+private struct NewPostButton: View {
+    @Binding var path: NavigationPath
+    @Environment(\.composeNewPost) private var composeNewPost
+    @Environment(\.openThread) private var openThread
+
+    var body: some View {
+        Button("New Post", systemImage: "square.and.pencil") {
+            composeNewPost { openThread(.textStory(id: $0), from: $path) }
+        }
+        .accessibilityIdentifier("New Post")
+    }
 }

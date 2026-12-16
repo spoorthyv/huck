@@ -91,12 +91,18 @@ struct SearchView: View {
         currentTab.map { filters.activeFilters(for: $0) } ?? []
     }
 
+    /// Whether this is a sheet over the feed, rather than a page in its tab.
+    @Environment(\.closesAsSheet) private var closesAsSheet
+
     var body: some View {
         NavigationStack(path: $path) {
             searchContent
                 .searchable(
                     text: $searchText,
                     isPresented: $isSearchPresented,
+                    // In a tab, the field sits at the top, clear of the tab
+                    // bar along the bottom.
+                    placement: closesAsSheet ? .automatic : .navigationBarDrawer(displayMode: .always),
                     prompt: Text(currentTab == nil ? "Search \(feedName)" : "Search Hacker News")
                 )
                 // Nothing searched here wants a capital: Hacker News usernames
