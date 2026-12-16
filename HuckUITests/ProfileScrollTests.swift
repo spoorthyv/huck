@@ -46,10 +46,11 @@ final class ProfileScrollTests: XCTestCase {
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1)
         }
 
-        // A frozen main thread can't close the page.
+        // A frozen main thread can't close the page. Closed, the feed's tab
+        // is selected again: the page stays built, hidden, with its bar.
         app.closeSheet()
         XCTAssertTrue(
-            app.navigationBars["Account"].wait(for: \.exists, toEqual: false, timeout: 5),
+            app.buttons["News Feed"].wait(for: \.isSelected, toEqual: true, timeout: 5),
             "The app stopped responding after holding a scroll at the tab bar's pin point."
         )
     }

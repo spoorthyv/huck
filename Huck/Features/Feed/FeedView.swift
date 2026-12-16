@@ -26,6 +26,10 @@ struct FeedView: View {
     /// The page showing, with the tabs on top.
     @State private var page: FeedSheet?
 
+    /// The pages kept once opened, so going back to them is instant rather
+    /// than building them afresh, which held up the tab bar's animations.
+    @State private var keptPages: Set<FeedSheet> = []
+
     /// The search sheet's query, kept between visits.
     @State private var searchText = ""
 
@@ -90,11 +94,18 @@ struct FeedView: View {
                 .opacity(page == nil ? 1 : 0)
                 .allowsHitTesting(page == nil)
                 .accessibilityHidden(page != nil)
-            if let page {
-                pageView(page)
-                    // A page in its tab, not a sheet, has nothing to close.
-                    .environment(\.closesAsSheet, false)
+            ForEach(FeedSheet.kept.filter { keptPages.contains($0) || page == $0 }) { kept in
+                tabPage(kept)
+                    .opacity(page == kept ? 1 : 0)
+                    .allowsHitTesting(page == kept)
+                    .accessibilityHidden(page != kept)
             }
+            if let page, !FeedSheet.kept.contains(page) {
+                tabPage(page)
+            }
+        }
+        .onChange(of: page) { _, page in
+            if let page, FeedSheet.kept.contains(page) { keptPages.insert(page) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
             bottomSafeArea = $0
@@ -111,6 +122,12 @@ struct FeedView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             isKeyboardShown = false
         }
+    }
+
+    /// A page in its tab, which, not being a sheet, has nothing to close.
+    private func tabPage(_ page: FeedSheet) -> some View {
+        pageView(page)
+            .environment(\.closesAsSheet, false)
     }
 
     private func pageView(_ page: FeedSheet) -> some View {
@@ -168,10 +185,75 @@ private struct FeedTabBar: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
+    /// Where the clear glass lens stands along the tabs while a finger's on
+    /// them, as on the system's tab bar: it shows the moment the finger comes
+    /// down, follows it, and the tab under it is chosen on letting go. `nil`
+    /// with no finger down.
+    @State private var lensX: CGFloat?
+
+    /// Whether the bar's glass, and the lens with it, have swollen for a
+    /// finger on the tabs: set alongside the lens, but grown more gently.
+    @State private var isSwollen = false
+
+    /// The finger on the tabs, if any: where and when it came down.
+    @State private var touch: (startX: CGFloat, start: ContinuousClock.Instant, x: CGFloat)?
+
+    /// A touch let go sooner than this, and moved less than `tapDistance`, is
+    /// a tap: the lens goes at once and the selection slides over, rather
+    /// than the lens settling onto the tab.
+    private static let tapDuration: Duration = .milliseconds(200)
+    private static let tapDistance: CGFloat = 3
+
+    /// How long a finger on a tab other than the selected one waits before
+    /// the lens shows, so a tap to switch tabs only slides the selection.
+    /// On the selected tab, where a tap changes nothing, it shows at once.
+    private static let switchDelay: Duration = .milliseconds(100)
+
+    /// One of the bar's tabs: what it's called, its icon, and the page it shows.
+    private struct BarTab {
+        let title: String
+        let systemImage: String
+        let target: FeedSheet?
+    }
+
+    private var tabs: [BarTab] {
+        var tabs = [
+            BarTab(title: "News Feed", systemImage: "newspaper", target: nil),
+            BarTab(title: "Account", systemImage: "person", target: .account),
+            BarTab(title: "Settings", systemImage: "gearshape", target: .settings),
+        ]
+        if isDebugModeEnabled, DebugMode.isAvailable {
+            tabs.append(BarTab(title: "Debug", systemImage: "ladybug", target: .debug))
+        }
+        return tabs
+    }
+
+    /// The space at either end of the row of tabs, inside the bar's glass.
+    private static let inset: CGFloat = 5
+
+    /// How far the bar's glass swells on every side while the lens is up.
+    private static let swell: CGFloat = 5
+
+    /// How the bar and lens swell: gentler than the lens's showing, so the
+    /// glass is seen to grow.
+    private static let swelling: Animation = .smooth(duration: 0.15)
+
+    /// The lens's size as it shows, a little wider than a tab and as tall as
+    /// the bar, and once swollen, as tall as the swollen bar, which it fills.
+    private static let lensSize = CGSize(width: 72, height: height)
+    private static let swollenLensSize = CGSize(width: 82, height: height + 2 * swell)
+
     /// In dark mode the glass is tinted toward black, so the bar reads as a
     /// dark, see-through strip rather than grey; light mode keeps plain glass.
     private var glass: Glass {
         colorScheme == .dark ? .regular.tint(.black.opacity(0.4)).interactive() : .regular.interactive()
+    }
+
+    /// The lens's glass: clear, but in dark mode tinted as the bar is, to
+    /// take out the milky wash clear glass lays over a dark bar, so only its
+    /// edge shows.
+    private var lensGlass: Glass {
+        colorScheme == .dark ? .clear.tint(.black.opacity(0.4)) : .clear
     }
 
     /// The pill behind the page showing: a lighter tint of the bar.
@@ -199,47 +281,163 @@ private struct FeedTabBar: View {
     }
 
     var body: some View {
+        let tabs = tabs
         HStack(spacing: 8) {
             HStack(spacing: 0) {
-                tab("News Feed", systemImage: "newspaper", for: nil)
-                tab("Account", systemImage: "person", for: .account)
-                tab("Settings", systemImage: "gearshape", for: .settings)
-                if isDebugModeEnabled, DebugMode.isAvailable {
-                    tab("Debug", systemImage: "ladybug", for: .debug)
+                ForEach(tabs.indices, id: \.self) { index in
+                    tab(tabs[index], isUnderLens: lensX.map { self.index(at: $0, of: tabs.count) } == index)
                 }
             }
-            .padding(.horizontal, 5)
+            .padding(.horizontal, Self.inset)
             .frame(height: Self.height)
-            .glassEffect(glass, in: .capsule)
+            // The glass swells while the lens is up, the tabs staying put.
+            .padding(isSwollen ? Self.swell : 0)
+            // Not interactive, unlike Search's: the lens answers a touch here,
+            // and the glass swelling under it as well would only add a bounce.
+            .glassEffect(glass.interactive(false), in: .capsule)
+            .padding(isSwollen ? -Self.swell : 0)
+            .overlay(alignment: .leading) {
+                if let lensX {
+                    lens(at: lensX, count: tabs.count)
+                }
+            }
+            // Touching down shows the lens, which follows the finger; letting
+            // go chooses the tab under it.
+            // A UIKit recognizer, not a `DragGesture`: that reached the bar some
+            // 80ms after the finger came down, which showed as a lag.
+            .gesture(
+                BarTouch { touchMoved(to: $0, tabs: tabs) } onEnded: {
+                    touchEnded(at: $0, tabs: tabs)
+                } onCancelled: {
+                    touchCancelled()
+                }
+            )
 
             searchButton
         }
     }
 
     /// One of the bar's tabs: its icon alone, its title read by VoiceOver.
-    private func tab(_ title: String, systemImage: String, for target: FeedSheet?) -> some View {
-        let isSelected = page == target
-        return Button {
-            withAnimation(.snappy(duration: 0.25)) { page = target }
-        } label: {
-            Image(systemName: systemImage)
-                .symbolVariant(isSelected ? .fill : .none)
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(isSelected ? Color.primary : Self.unselectedStyle)
-                .frame(width: Self.tabSize.width, height: Self.tabSize.height)
-                .background {
-                    if isSelected {
-                        Capsule()
-                            .fill(selectionFill)
-                            .matchedGeometryEffect(id: "selection", in: selection)
-                    }
+    /// Chosen by the bar's touch, so VoiceOver activates it here instead.
+    private func tab(_ tab: BarTab, isUnderLens: Bool) -> some View {
+        let isSelected = page == tab.target
+        return Image(systemName: tab.systemImage)
+            .symbolVariant(isSelected ? .fill : .none)
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(isSelected || isUnderLens ? Color.primary : Self.unselectedStyle)
+            // Grown under the lens, as though seen through it.
+            .scaleEffect(isUnderLens ? 1.15 : 1)
+            .frame(width: Self.tabSize.width, height: Self.tabSize.height)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(selectionFill)
+                        .matchedGeometryEffect(id: "selection", in: selection)
+                        // The lens stands in for it while a finger's down.
+                        .opacity(lensX == nil ? 1 : 0)
                 }
-                .contentShape(.capsule)
+            }
+            .contentShape(.capsule)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(LocalizedStringKey(tab.title))
+            .accessibilityIdentifier(tab.title)
+            .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
+            .accessibilityAction {
+                withAnimation(.snappy(duration: 0.25)) { page = tab.target }
+            }
+    }
+
+    /// Shows the lens under a finger on the tabs, then keeps it under the
+    /// finger. On the selected tab it shows the moment the finger comes down;
+    /// on another, once the finger's been held a moment or has moved, so a
+    /// tap only slides the selection over.
+    private func touchMoved(to x: CGFloat, tabs: [BarTab]) {
+        guard let current = touch else {
+            let start = ContinuousClock.now
+            touch = (x, start, x)
+            if tabs[index(at: x, of: tabs.count)].target == page {
+                showLens(at: x)
+            } else {
+                Task { @MainActor in
+                    try? await Task.sleep(for: Self.switchDelay)
+                    guard let touch, touch.start == start, lensX == nil else { return }
+                    showLens(at: touch.x)
+                }
+            }
+            return
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(LocalizedStringKey(title))
-        .accessibilityIdentifier(title)
-        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
+        touch = (current.startX, current.start, x)
+        if lensX != nil {
+            withAnimation(.interactiveSpring(duration: 0.1)) { lensX = x }
+        } else if abs(x - current.startX) >= Self.tapDistance {
+            showLens(at: x)
+        }
+    }
+
+    private func showLens(at x: CGFloat) {
+        withAnimation(.snappy(duration: 0.08)) { lensX = x }
+        withAnimation(Self.swelling) { isSwollen = true }
+    }
+
+    /// Chooses the tab under a finger let go. After a hold or a drag, the
+    /// page changes at once, under the lens, and the lens settles onto its
+    /// tab as it clears; after a tap, the lens goes and the selection slides
+    /// over.
+    private func touchEnded(at x: CGFloat, tabs: [BarTab]) {
+        let isTap = lensX == nil || touch.map {
+            ContinuousClock.now - $0.start < Self.tapDuration && abs(x - $0.startX) < Self.tapDistance
+        } ?? true
+        touch = nil
+        let index = index(at: x, of: tabs.count)
+        guard !isTap else {
+            withAnimation(.snappy(duration: 0.25)) { page = tabs[index].target }
+            withAnimation(.easeOut(duration: 0.1)) { lensX = nil }
+            withAnimation(Self.swelling) { isSwollen = false }
+            return
+        }
+        // The selection moves unanimated, hidden under the lens, so the new
+        // page's layout isn't swept into the lens's animation.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { page = tabs[index].target }
+        withAnimation(.snappy(duration: 0.18)) { lensX = center(of: index) }
+        // Cleared partway through settling, not after it, so letting go
+        // shows the selection without a wait.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(90))
+            guard touch == nil else { return }
+            withAnimation(.easeOut(duration: 0.15)) { lensX = nil }
+            withAnimation(Self.swelling) { isSwollen = false }
+        }
+    }
+
+    /// Clears the lens when the system takes the touch, choosing nothing.
+    private func touchCancelled() {
+        touch = nil
+        withAnimation(.easeOut(duration: 0.12)) { lensX = nil }
+        withAnimation(Self.swelling) { isSwollen = false }
+    }
+
+    /// The clear glass lens, centred on the finger but held over the tabs.
+    private func lens(at x: CGFloat, count: Int) -> some View {
+        let centre = min(max(x, center(of: 0)), center(of: count - 1))
+        let size = isSwollen ? Self.swollenLensSize : Self.lensSize
+        return Color.clear
+            .frame(width: size.width, height: size.height)
+            .glassEffect(lensGlass, in: .capsule)
+            .offset(x: centre - size.width / 2)
+            .transition(.scale(scale: 0.9).combined(with: .opacity))
+            .allowsHitTesting(false)
+    }
+
+    /// The middle of a tab, along the row of tabs.
+    private func center(of index: Int) -> CGFloat {
+        Self.inset + Self.tabSize.width * (CGFloat(index) + 0.5)
+    }
+
+    /// The tab nearest a point along the row of tabs.
+    private func index(at x: CGFloat, of count: Int) -> Int {
+        min(max(Int((x - Self.inset) / Self.tabSize.width), 0), count - 1)
     }
 
     /// Search, in its own glass circle at the end of the bar.
@@ -268,6 +466,33 @@ private struct FeedTabBar: View {
     }
 }
 
+/// A finger on the tab bar, from the moment it comes down: where it is along
+/// the bar as it moves, where it's let go, and whether the system took it.
+private struct BarTouch: UIGestureRecognizerRepresentable {
+    let onChanged: (CGFloat) -> Void
+    let onEnded: (CGFloat) -> Void
+    let onCancelled: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        // A press that begins at once and may move anywhere: a drag that
+        // starts on touching down.
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0
+        recognizer.allowableMovement = .greatestFiniteMagnitude
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let x = context.converter.localLocation.x
+        switch recognizer.state {
+        case .began, .changed: onChanged(x)
+        case .ended: onEnded(x)
+        case .cancelled, .failed: onCancelled()
+        default: break
+        }
+    }
+}
+
 /// The pages the feed's buttons open: as sheets with the feed's tabs along
 /// the bottom, in its place with them on top.
 private enum FeedSheet: String, Identifiable {
@@ -277,6 +502,10 @@ private enum FeedSheet: String, Identifiable {
     case debug
 
     var id: Self { self }
+
+    /// The pages kept once opened in their tabs. Not Search, which brings up
+    /// its field each time it's opened, nor Debug, seldom opened.
+    static let kept: [FeedSheet] = [.account, .settings]
 }
 
 /// The feed's ••• menu: New Post, Hide Read, Settings, and Debug when it's
