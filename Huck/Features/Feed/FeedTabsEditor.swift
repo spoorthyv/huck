@@ -19,6 +19,12 @@ struct FeedTabsEditor: View {
     /// button, and its title a large one at the top of its list, as the
     /// feed's pages have.
     var isPage = false
+    /// Whether a page shows its own large title.
+    var showsTitle = true
+    /// Room left at a page's top, for a title and pills floating over it.
+    var topInset: CGFloat = 0
+    /// Reports how far a page has scrolled from its top.
+    var onScroll: ((CGFloat) -> Void)?
 
     @AppStorage(FeedTabLayout.storageKey) private var layout = FeedTabLayout()
     @Environment(CollectionsStore.self) private var collectionsStore
@@ -54,7 +60,7 @@ struct FeedTabsEditor: View {
     private var editor: some View {
         let arrangement = arrangement
         return List {
-            if isPage {
+            if isPage, showsTitle {
                 Section {
                     Text("Edit Tabs")
                         .pageTitleFont()
@@ -103,7 +109,12 @@ struct FeedTabsEditor: View {
             .themedRowBackground()
         }
         // As a page, its title sits where the feed pages' titles do.
-        .contentMargins(.top, isPage ? 0 : nil, for: .scrollContent)
+        .contentMargins(.top, isPage ? topInset : nil, for: .scrollContent)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top
+        } action: { _, offset in
+            onScroll?(offset)
+        }
         // Always editing, so the tabs on the bar show their drag handles.
         .environment(\.editMode, .constant(.active))
         .themedScreenBackground()

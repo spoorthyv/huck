@@ -99,8 +99,8 @@ struct StoryFeedView: View {
     }
 
     /// Whether the tabs' editor is the pager's last page, swiped or tapped
-    /// to, rather than a sheet. So when the pills are in the bottom bar.
-    private var showsEditPage: Bool { swipesBetweenTabs && tabsPosition == .bottom }
+    /// to, rather than a sheet: whenever the tabs are pages.
+    private var showsEditPage: Bool { swipesBetweenTabs }
 
     /// The page shown, as the pager reads and sets it.
     private var pagePosition: Binding<PagerPage?> {
@@ -164,7 +164,7 @@ struct StoryFeedView: View {
                         .id(FeedPage<EmptyView>.topRowID)
                     // The feeds, as Mail's category pills, scrolling with the
                     // list under the large title.
-                    if tabsPosition == .top {
+                    if tabsPosition == .top, !pinsPills {
                         pillBar
                             .listRowInsets(EdgeInsets())
                             .listRowSeparator(.hidden)
@@ -172,8 +172,17 @@ struct StoryFeedView: View {
                 }
             }
         }
-        // The top bar is only its buttons, with no fade behind them.
-        .scrollEdgeEffectHidden(true, for: .top)
+        // With no title, the pills stay put at the top, and the stories
+        // scroll under them, fading as they go.
+        .safeAreaBar(edge: .top, spacing: 0) {
+            if pinsPills {
+                pillBar
+            }
+        }
+        // The top bar is only its buttons, with no fade behind them; pinned
+        // pills keep theirs.
+        .scrollEdgeEffectHidden(!pinsPills, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         // Inside the bottom bar's inset, so it floats above the bar.
         .statusBanner($banner)
         // Or along the bottom, where the stories scroll beneath them.
@@ -224,11 +233,11 @@ struct StoryFeedView: View {
                             tab: pill.tab,
                             path: $path,
                             allowsSwipeActions: false,
-                            contentTopInset: showsLargeTitle ? headerHeight : 0,
+                            contentTopInset: floatsHeader ? headerHeight : 0,
                             onScroll: { noteScroll(to: $0, of: pill.tab) },
                             hide: hide
                         ) {
-                            if showsLargeTitle {
+                            if floatsHeader {
                                 Color.clear
                                     .frame(height: headerHeight)
                                     .listRowInsets(EdgeInsets())
@@ -253,11 +262,21 @@ struct StoryFeedView: View {
                         .id(PagerPage.tab(pill.tab))
                     }
                     if showsEditPage {
-                        FeedTabsEditor(selection: editorSelection, isPage: true)
-                            .safeAreaPadding(.top, barInsets.top)
-                            .safeAreaPadding(.bottom, barInsets.bottom)
-                            .containerRelativeFrame([.horizontal, .vertical])
-                            .id(PagerPage.editTabs)
+                        // Under a floating title and pills, it starts below
+                        // them, and they move with its scroll as they do with
+                        // the feed's pages. The title they carry is the
+                        // feed's, so the page drops its own.
+                        FeedTabsEditor(
+                            selection: editorSelection,
+                            isPage: true,
+                            showsTitle: showsTitle && !floatsHeader,
+                            topInset: floatsHeader ? headerHeight : 0,
+                            onScroll: { scrollOffsets.editor = $0 }
+                        )
+                        .safeAreaPadding(.top, barInsets.top)
+                        .safeAreaPadding(.bottom, barInsets.bottom)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                        .id(PagerPage.editTabs)
                     }
                 }
                 .scrollTargetLayout()
@@ -274,8 +293,12 @@ struct StoryFeedView: View {
 
             // With the tabs along the bottom, each page has its own title
             // instead.
-            if showsLargeTitle {
-                FloatingFeedHeader(offsets: scrollOffsets, tab: tab, topInset: barInsets.top) {
+            if floatsHeader {
+                FloatingFeedHeader(
+                    offsets: scrollOffsets,
+                    page: showsEditPage && isOnEditPage ? .editTabs : .tab(tab),
+                    topInset: barInsets.top
+                ) {
                     VStack(spacing: 0) {
                         largeTitle("Huck", for: tab)
                             .padding(.horizontal, 16)
@@ -297,7 +320,7 @@ struct StoryFeedView: View {
     }
 
     private var pillBar: some View {
-        PillTabBar(tabs: pills, selection: pillSelection) {
+        PillTabBar(tabs: pills, selection: pillSelection, isEditSelected: showsEditPage && isOnEditPage) {
             editTabs()
         }
         .padding(.bottom, 4)
@@ -328,6 +351,16 @@ struct StoryFeedView: View {
     /// each page's title names its tab instead, and the top bar is only
     /// its buttons.
     private var showsLargeTitle: Bool { tabsPosition == .top }
+
+    /// Whether the pills stay pinned at the top while the stories scroll
+    /// under them: with them on top and the title hidden, there's nothing
+    /// above them to scroll away with.
+    private var pinsPills: Bool { tabsPosition == .top && !showsTitle }
+
+    /// Whether the pager's title and pills float over its pages, scrolling
+    /// away with whichever is showing. Pinned pills sit above the pages
+    /// instead.
+    private var floatsHeader: Bool { showsLargeTitle && !pinsPills }
 
     /// The large title, which scrolls with the feed and sits a little below
     /// the bar. Under it, when filters are narrowing the feed, it says how,
@@ -384,6 +417,8 @@ private enum PagerPage: Hashable {
 @Observable
 private final class FeedScrollOffsets {
     var byTab: [FeedTab: CGFloat] = [:]
+    /// The tabs' editor, as a page after them.
+    var editor: CGFloat = 0
 }
 
 /// The feed's title and pills, drawn over its pages. They sit at the top of
@@ -391,18 +426,26 @@ private final class FeedScrollOffsets {
 /// buttons, as the list's own rows do.
 private struct FloatingFeedHeader<Content: View>: View {
     let offsets: FeedScrollOffsets
-    let tab: FeedTab
+    let page: PagerPage
     /// The height of the bars above, which the header starts below.
     let topInset: CGFloat
     @ViewBuilder let content: Content
 
+    /// How far the page showing has scrolled.
+    private var offset: CGFloat {
+        switch page {
+        case let .tab(tab): offsets.byTab[tab] ?? 0
+        case .editTabs: offsets.editor
+        }
+    }
+
     var body: some View {
         content
             .padding(.top, topInset)
-            .offset(y: -(offsets.byTab[tab] ?? 0))
+            .offset(y: -offset)
             // Arriving at a page scrolled differently, the header eases to
             // where that page has it.
-            .animation(.smooth(duration: 0.3), value: tab)
+            .animation(.smooth(duration: 0.3), value: page)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .ignoresSafeArea(edges: .top)
     }
