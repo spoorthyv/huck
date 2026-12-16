@@ -43,6 +43,10 @@ struct StoryFeedView: View {
     /// bottom.
     @AppStorage(FeedTabsPosition.storageKey) private var tabsPosition: FeedTabsPosition = .top
 
+    /// Whether the large title shows, switched off in Settings to give the
+    /// stories its room. The filters' note under it stays.
+    @AppStorage(FeedSettings.showsTitleKey) private var showsTitle = true
+
     /// Keeps the reader's hidden stories, which the feed's filters leave out.
     /// Hiding is kept on the device, so it needs no account.
     @Environment(InteractionStore.self) private var interactionStore
@@ -191,6 +195,9 @@ struct StoryFeedView: View {
         // is the list's first row, so it can sit lower than the system's.
         .navigationTitle("Huck")
         .navigationBarTitleDisplayMode(.inline)
+        // With the tabs on top the bar has no buttons, so with no title
+        // either, it goes, and the pills move up under the status bar.
+        .toolbarVisibility(tabsPosition == .top && !showsTitle ? .hidden : .automatic, for: .navigationBar)
         // The bar is only its buttons: no title, even once the large one
         // has scrolled away.
         .toolbar {
@@ -328,9 +335,11 @@ struct StoryFeedView: View {
     private func largeTitle(_ title: LocalizedStringKey, for pageTab: FeedTab) -> some View {
         let showsSaves = if case .feed = pageTab { false } else { true }
         return VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .pageTitleFont()
-                .accessibilityAddTraits(.isHeader)
+            if showsTitle {
+                Text(title)
+                    .pageTitleFont()
+                    .accessibilityAddTraits(.isHeader)
+            }
             if !showsSaves, let description = filters.activeDescription {
                 Text(description)
                     .font(.subheadline)
@@ -340,8 +349,8 @@ struct StoryFeedView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // 4 points lower than the system's large title, which this replaces,
         // with the same space down to the pills.
-        .padding(.top, 8)
-        .padding(.bottom, 9)
+        .padding(.top, showsTitle ? 8 : 0)
+        .padding(.bottom, showsTitle ? 9 : 0)
     }
 
     /// Notes how far a page has scrolled, for the title and pills floating

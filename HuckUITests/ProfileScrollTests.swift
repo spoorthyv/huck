@@ -102,12 +102,20 @@ final class ProfileScrollTests: XCTestCase {
         let barBottom = pill.frame.maxY
         let screenBottom = app.windows.firstMatch.frame.maxY
         // Rows expose their text as buttons or static text, depending on
-        // whether they're tappable.
-        let texts = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label MATCHES %@", "(?s).{20,}"))
-            .allElementsBoundByIndex
-            .filter { $0.frame.minY > barBottom + 8 && $0.frame.maxY < screenBottom }
-            .sorted { $0.frame.minY < $1.frame.minY }
+        // whether they're tappable. Read from one snapshot of the screen, so
+        // a row that loads or leaves meanwhile can't pull an element out
+        // from under the search.
+        var texts: [XCUIElementSnapshot] = []
+        func collect(_ element: XCUIElementSnapshot) {
+            if element.label.count >= 20,
+               element.frame.minY > barBottom + 8,
+               element.frame.maxY < screenBottom {
+                texts.append(element)
+            }
+            element.children.forEach(collect)
+        }
+        try collect(app.snapshot())
+        texts.sort { $0.frame.minY < $1.frame.minY }
         let first = try XCTUnwrap(texts.first, "No rows below the tab bar.")
         return Row(label: first.label, minY: first.frame.minY)
     }
