@@ -37,7 +37,7 @@ enum ContentTab: CaseIterable, Hashable, Equatable {
     }
 
     /// The pill's fill color when selected, à la the Mail app's category tabs.
-    var color: Color {
+    var color: PillColor {
         switch self {
         case .posts:
             .orange

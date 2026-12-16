@@ -13,21 +13,8 @@ protocol PillTab: Hashable {
     var title: LocalizedStringKey { get }
     /// Always visible in the pill, selected or not.
     var systemImage: String { get }
-    /// The pill's fill color when selected, as `PillTabColors` adapts it.
-    var color: Color { get }
-    /// An exact fill for the selected pill, used as is instead; `nil` to
-    /// work one out from `color`.
-    var selectedFill: Color? { get }
-}
-
-extension PillTab {
-    var selectedFill: Color? { nil }
-
-    /// The fill the pill takes when selected: its exact fill if it has one,
-    /// or one worked out from its color.
-    func resolvedSelectedFill(in environment: EnvironmentValues) -> Color {
-        selectedFill ?? Color(PillTabColors.selectedFill(for: color.resolve(in: environment)))
-    }
+    /// The pill's color when selected, from the palette.
+    var color: PillColor { get }
 }
 
 /// The app's shared tab strip, à la the Mail app's category tabs: each tab is a
@@ -36,8 +23,8 @@ extension PillTab {
 ///
 /// The strip scrolls horizontally only when the pills don't fit — with a handful
 /// of tabs it still reads as a plain, static row. Its size is chosen in
-/// Settings (see `PillTabSize`), and its colors are worked out against the
-/// theme's background (see `PillTabColors`).
+/// Settings (see `PillTabSize`), and its colors come from the palette and the
+/// theme (see `PillColor` and `ThemeStyle.Role.pillFill`).
 struct PillTabBar<Tab: PillTab>: View {
     let tabs: [Tab]
     @Binding var selection: Tab
@@ -56,7 +43,7 @@ struct PillTabBar<Tab: PillTab>: View {
     var onEdit: (() -> Void)?
 
     @Environment(\.pillTabSize) private var size
-    @Environment(\.self) private var environment
+    @Environment(\.theme) private var theme
 
     /// Scales the medium size's fixed measurements with Dynamic Type.
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -79,21 +66,19 @@ struct PillTabBar<Tab: PillTab>: View {
     }
 
     var body: some View {
-        let background = ThemeStyle(role: .background).resolve(in: environment).resolve(in: environment)
-        let unselectedFill = PillTabColors.unselectedFill(on: background)
-        let unselectedSymbol = PillTabColors.unselectedSymbol(on: unselectedFill)
-        let unselectedPillFill = showsUnselectedFill ? Color(unselectedFill) : .clear
+        let unselectedPillFill = showsUnselectedFill ? theme.pillFill : .clear
+        let unselectedSymbol = theme.pillSymbol
         ScrollView(.horizontal) {
             HStack(spacing: spacing) {
                 ForEach(Array(tabs.enumerated()), id: \.element) { position, tab in
-                    pill(for: tab, unselectedFill: unselectedPillFill, unselectedSymbol: Color(unselectedSymbol))
+                    pill(for: tab, unselectedFill: unselectedPillFill, unselectedSymbol: unselectedSymbol)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stripSpace)) } action: {
                             frames[.tab(tab)] = $0
                         }
                         .id(position)
                 }
                 if let onEdit {
-                    editPill(action: onEdit, fill: unselectedPillFill, symbol: Color(unselectedSymbol))
+                    editPill(action: onEdit, fill: unselectedPillFill, symbol: unselectedSymbol)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stripSpace)) } action: {
                             frames[.edit] = $0
                         }
@@ -204,7 +189,7 @@ struct PillTabBar<Tab: PillTab>: View {
     /// include the title.
     private func pill(for tab: Tab, unselectedFill: Color, unselectedSymbol: Color) -> some View {
         let selected = !isEditSelected && selection == tab
-        let fill = selected ? tab.resolvedSelectedFill(in: environment) : unselectedFill
+        let fill = selected ? tab.color.selectedFill : unselectedFill
         return Button {
             withAnimation(Self.motion) { selection = tab }
         } label: {

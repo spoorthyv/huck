@@ -70,6 +70,9 @@ private extension Theme.Surfaces {
         background: Color(red: 32 / 255, green: 35 / 255, blue: 44 / 255),
         secondaryBackground: Color(red: 0.173, green: 0.184, blue: 0.227),
         groupedBackground: Color(red: 32 / 255, green: 35 / 255, blue: 44 / 255),
-        groupedRowBackground: Color(red: 0.173, green: 0.184, blue: 0.227)
+        groupedRowBackground: Color(red: 0.173, green: 0.184, blue: 0.227),
+        // 1.21:1 off the background, and the symbol 4.1:1 off that.
+        pillFill: Color(hex: 0x2E313A),
+        pillSymbol: Color(hex: 0x8F9195)
     )
 }

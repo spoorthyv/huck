@@ -36,7 +36,7 @@ extension FeedKind {
     }
 
     /// The pill's fill when selected, à la the Mail app's category tabs.
-    var color: Color {
+    var color: PillColor {
         switch self {
         case .topStories: .orange
         case .bestStories: .indigo
@@ -93,8 +93,7 @@ struct FeedPill: @MainActor PillTab {
     let tab: FeedTab
     let title: LocalizedStringKey
     let systemImage: String
-    let color: Color
-    var selectedFill: Color?
+    let color: PillColor
 
     init(kind: FeedKind) {
         tab = .feed(kind)
@@ -110,32 +109,29 @@ struct FeedPill: @MainActor PillTab {
         color = Self.color(forCollectionAt: index)
     }
 
-    /// Favorites, in Mail's Promotions pink as is: worked out from `.pink`,
-    /// it comes out softer, and reads too close to Top's orange.
+    /// Favorites, in Mail's Promotions pink.
     static let favorites = FeedPill(
         tab: .favorites,
         title: "Favorites",
         systemImage: "heart.fill",
-        color: .pink,
-        selectedFill: PillTabColors.mailPromotionsPink
+        color: .promotionsPink
     )
 
-    private init(tab: FeedTab, title: LocalizedStringKey, systemImage: String, color: Color, selectedFill: Color?) {
+    private init(tab: FeedTab, title: LocalizedStringKey, systemImage: String, color: PillColor) {
         self.tab = tab
         self.title = title
         self.systemImage = systemImage
         self.color = color
-        self.selectedFill = selectedFill
     }
 
     /// The color of the collection at `index` among the reader's collections,
     /// from those the other tabs don't use. Shared with the save sheet, so a
     /// collection looks the same in both.
-    static func color(forCollectionAt index: Int) -> Color {
+    static func color(forCollectionAt index: Int) -> PillColor {
         collectionColors[index % collectionColors.count]
     }
 
-    private static let collectionColors: [Color] = [.mint, .cyan, .red]
+    private static let collectionColors: [PillColor] = [.mint, .cyan, .red]
 
     /// Every pill there could be: the front-page feeds, Favorites, then the
     /// reader's collections, the order the save sheet lists them in.

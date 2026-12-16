@@ -36,6 +36,10 @@ nonisolated struct Theme: Sendable {
         var groupedBackground: Color
         /// A grouped list's rows — `secondarySystemGroupedBackground`.
         var groupedRowBackground: Color
+        /// A category pill that isn't selected: just off `background`.
+        var pillFill: Color
+        /// The symbol on a pill that isn't selected.
+        var pillSymbol: Color
     }
 
     /// The color this theme gives `role`.
@@ -47,6 +51,8 @@ nonisolated struct Theme: Sendable {
         case .secondaryBackground: secondaryBackground
         case .groupedBackground: groupedBackground
         case .groupedRowBackground: groupedRowBackground
+        case .pillFill: pillFill
+        case .pillSymbol: pillSymbol
         }
     }
 
@@ -64,6 +70,17 @@ nonisolated struct Theme: Sendable {
 
     var groupedRowBackground: Color {
         surfaces?.groupedRowBackground ?? Color(.secondarySystemGroupedBackground)
+    }
+
+    /// On the system's backgrounds, a pill sits 1.21:1 off white or black,
+    /// and its symbol 4.1:1 off the pill, as Mail's do. Figma's
+    /// `pill/unselected-fill` and `pill/unselected-symbol`, in Huck Colors.
+    var pillFill: Color {
+        surfaces?.pillFill ?? Color(light: Color(hex: 0xE9E9E9), dark: Color(hex: 0x1A1A1A))
+    }
+
+    var pillSymbol: Color {
+        surfaces?.pillSymbol ?? Color(light: Color(hex: 0x707070), dark: Color(hex: 0x7B7B7B))
     }
 }
 
@@ -87,6 +104,10 @@ nonisolated struct ThemeStyle: ShapeStyle {
         case secondaryBackground
         case groupedBackground
         case groupedRowBackground
+        /// A category pill that isn't selected, and its symbol. A selected
+        /// pill takes its own color instead: see `PillColor`.
+        case pillFill
+        case pillSymbol
     }
 
     let role: Role
@@ -103,6 +124,8 @@ extension ShapeStyle where Self == ThemeStyle {
     static var themeSecondaryBackground: ThemeStyle { ThemeStyle(role: .secondaryBackground) }
     static var themeGroupedBackground: ThemeStyle { ThemeStyle(role: .groupedBackground) }
     static var themeGroupedRowBackground: ThemeStyle { ThemeStyle(role: .groupedRowBackground) }
+    static var themePillFill: ThemeStyle { ThemeStyle(role: .pillFill) }
+    static var themePillSymbol: ThemeStyle { ThemeStyle(role: .pillSymbol) }
 }
 
 // MARK: - Screens

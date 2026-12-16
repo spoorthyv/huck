@@ -64,7 +64,7 @@ enum SearchTab: CaseIterable, Hashable, Identifiable {
         }
     }
 
-    var color: Color {
+    var color: PillColor {
         switch self {
         case .stories: .orange
         case .comments: .blue

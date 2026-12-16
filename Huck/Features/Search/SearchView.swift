@@ -426,17 +426,10 @@ extension SearchScope: @MainActor PillTab {
         }
     }
 
-    var color: Color {
+    var color: PillColor {
         switch self {
         case let .feed(pill): pill.color
         case let .hackerNews(tab): tab.color
-        }
-    }
-
-    var selectedFill: Color? {
-        switch self {
-        case let .feed(pill): pill.selectedFill
-        case .hackerNews: nil
         }
     }
 }

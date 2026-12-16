@@ -28,7 +28,6 @@ struct FeedTabsEditor: View {
 
     @AppStorage(FeedTabLayout.storageKey) private var layout = FeedTabLayout()
     @Environment(CollectionsStore.self) private var collectionsStore
-    @Environment(\.self) private var environment
     @Environment(\.dismiss) private var dismiss
 
     @State private var isNamingNewCollection = false
@@ -138,7 +137,7 @@ struct FeedTabsEditor: View {
     private func row(for pill: FeedPill, @ViewBuilder editButton: () -> some View) -> some View {
         HStack(spacing: 12) {
             editButton()
-            SettingsIcon(systemImage: pill.systemImage, color: pill.resolvedSelectedFill(in: environment))
+            SettingsIcon(systemImage: pill.systemImage, color: pill.color.selectedFill)
             Text(pill.title)
             Spacer()
             if let collection = collection(for: pill.tab) {

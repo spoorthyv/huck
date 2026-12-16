@@ -25,7 +25,6 @@ struct AddToCollectionView: View {
     @Environment(UserSession.self) private var session
     @Environment(\.favorite) private var favorite
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.self) private var environment
 
     @State private var isNamingNewCollection = false
     @State private var newCollectionName = ""
@@ -106,7 +105,7 @@ struct AddToCollectionView: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                SettingsIcon(systemImage: pill.systemImage, color: pill.resolvedSelectedFill(in: environment))
+                SettingsIcon(systemImage: pill.systemImage, color: pill.color.selectedFill)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pill.title)
                     if let subtitle {
