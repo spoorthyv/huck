@@ -239,8 +239,8 @@ class StoryModel: Equatable, Identifiable {
     }
 
     /// The story's Hacker News discussion page — the canonical permalink to the
-    /// post itself, valid for every post type. Used as the Share target and the
-    /// "Copy Hacker News Link" action. The string is a fixed, always-valid URL.
+    /// post itself, valid for every post type. Shared, and copied by the "Copy
+    /// HN Link" action. The string is a fixed, always-valid URL.
     var hackerNewsURL: URL {
         URL(string: "https://news.ycombinator.com/item?id=\(id)")!
     }

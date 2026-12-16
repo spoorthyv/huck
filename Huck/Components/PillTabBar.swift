@@ -52,7 +52,7 @@ struct PillTabBar<Tab: PillTab>: View {
     /// Whether pills that aren't selected sit on a fill of their own, or
     /// only show their symbols, as on a glass bar that is the fill.
     var showsUnselectedFill = true
-    /// Adds a last pill, a pencil in a filled circle, that runs this to edit the tabs.
+    /// Adds a last pill, three sliders, that runs this to edit the tabs.
     var onEdit: (() -> Void)?
 
     @Environment(\.pillTabSize) private var size
@@ -228,9 +228,9 @@ struct PillTabBar<Tab: PillTab>: View {
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 
-    /// The last pill, a pencil in a filled circle as solid as the tabs'
-    /// symbols, which opens the tabs' editor. Selected, when the editor is a
-    /// page showing, it fills grey and spells out its title as a tab does.
+    /// The last pill, three sliders, which opens the tabs' editor. Selected,
+    /// when the editor is a page showing, it fills grey and spells out its
+    /// title as a tab does.
     private func editPill(action: @escaping () -> Void, fill: Color, symbol: Color) -> some View {
         let selected = isEditSelected
         return Button {
@@ -238,7 +238,7 @@ struct PillTabBar<Tab: PillTab>: View {
         } label: {
             capsule(selected: selected, fill: selected ? Color(.systemGray) : fill) {
                 HStack(spacing: size.iconSpacing) {
-                    Image(systemName: "pencil.circle.fill")
+                    Image(systemName: "slider.horizontal.3")
                     if selected {
                         Text("Edit Tabs")
                             .fontWeight(.semibold)

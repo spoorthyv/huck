@@ -38,8 +38,10 @@ struct StoryOptions: View {
                     Label("Copy Link", systemImage: "link")
                 }
             }
-            // The discussion, like the paperplane on the story's row.
-            ShareLink(item: story.hackerNewsURL) {
+            // The share sheet, like the paperplane on the story's row.
+            Button {
+                StoryShareSheet.present(story)
+            } label: {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
         }

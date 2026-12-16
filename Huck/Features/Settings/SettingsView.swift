@@ -52,7 +52,7 @@ struct SettingsView: View {
     @AppStorage(FeedSettings.filtersKey) private var feedFilters = FeedFilters()
     @AppStorage(ThumbnailSize.storageKey) private var thumbnailSize: ThumbnailSize = .large
     @AppStorage(PillTabSize.storageKey) private var pillTabSize: PillTabSize = .default
-    @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .right
+    @AppStorage(ThumbnailPosition.storageKey) private var thumbnailPosition: ThumbnailPosition = .left
     @AppStorage(TitleTapAction.storageKey) private var titleTapAction: TitleTapAction = .link
     @AppStorage(FeedTabsPosition.storageKey) private var feedTabsPosition: FeedTabsPosition = .top
     @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .default

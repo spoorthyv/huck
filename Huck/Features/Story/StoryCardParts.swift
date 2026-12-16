@@ -136,8 +136,11 @@ struct StoryActionRow: View {
             Spacer(minLength: 16)
 
             HStack(spacing: 22) {
-                // Share the post's Hacker News page via the share sheet.
-                ShareLink(item: story.hackerNewsURL) {
+                // The share sheet: the article, with a copy button for each
+                // of the post's links.
+                Button {
+                    StoryShareSheet.present(story)
+                } label: {
                     Image(systemName: "paperplane")
                         .foregroundStyle(.gray)
                 }

@@ -347,10 +347,11 @@ struct StoryFeedView: View {
     /// mode the glass is tinted toward black to match the tab bar below it.
     /// Pills scrolled past its ends are clipped to its rounded sides.
     private func glassPillBar(pinned: Bool) -> some View {
-        PillTabBar(
+        let inset: CGFloat = pinned ? 6 : 8
+        return PillTabBar(
             tabs: pills,
             selection: pillSelection,
-            insets: EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8),
+            insets: EdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset),
             spacing: pinned ? 0 : 8,
             isEditSelected: showsEditPage && isOnEditPage,
             showsUnselectedFill: !pinned
