@@ -25,7 +25,7 @@ final class ProfileScrollTests: XCTestCase {
     @MainActor
     func testHoldingAtThePinPointDoesNotFreeze() {
         let app = XCUIApplication.launchedWithFixtures()
-        app.tapMenuItem("Account")
+        app.toolbarButton("Account").tap()
 
         // The signed-out page offers only Recently Viewed; a profile, Posts.
         let recentlyViewed = app.pillTab("Recently viewed")

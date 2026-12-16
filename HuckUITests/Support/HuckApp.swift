@@ -17,14 +17,14 @@ extension XCUIApplication {
         return app
     }
 
-    /// A button in the feed's top bar: Search, or More for its ••• menu.
+    /// A button in the feed's top bar: Search, Account, or More for its •••
+    /// menu.
     @MainActor
     func toolbarButton(_ label: String) -> XCUIElement {
         navigationBars.buttons[label].firstMatch
     }
 
-    /// Opens the feed's ••• menu and taps `item`: New Post, Account or
-    /// Settings.
+    /// Opens the feed's ••• menu and taps `item`: New Post or Settings.
     @MainActor
     func tapMenuItem(_ item: String) {
         toolbarButton("More").tap()
@@ -47,8 +47,9 @@ extension XCUIApplication {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText(username + "\n")
-        let users = buttons["Users"]
+        let users = pillTab("Users")
         XCTAssertTrue(users.waitForExistence(timeout: 10))
+        revealPill(users)
         users.tap()
         let result = staticTexts[username].firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 15))
@@ -60,6 +61,20 @@ extension XCUIApplication {
     @MainActor
     func pillTab(_ title: String) -> XCUIElement {
         buttons.matching(NSPredicate(format: "identifier == 'pillTab' AND label == %@", title)).firstMatch
+    }
+
+    /// Drags a pill strip left until `pill`, past the screen's edge, can be
+    /// tapped.
+    @MainActor
+    func revealPill(_ pill: XCUIElement) {
+        let window = windows.firstMatch
+        for _ in 0..<4 where !pill.isHittable {
+            let y = pill.frame.midY
+            let start = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.width * 0.8, dy: y))
+            let end = start.withOffset(CGVector(dx: -window.frame.width * 0.5, dy: 0))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        XCTAssertTrue(pill.isHittable, "\(pill.label) never scrolled into view")
     }
 
     /// Drags the content up by `distance`, holding before lifting so it stops

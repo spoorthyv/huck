@@ -52,10 +52,6 @@ struct StoryFeedView: View {
     /// there's nowhere else to undo it — or a refresh that didn't go through.
     @State private var banner: StatusBannerItem?
 
-    /// Whether the large title has scrolled up under the bar, so the bar's
-    /// own title, at its leading edge, should show.
-    @State private var isTitleInBar = false
-
     /// How far each page has scrolled, which the title and pills over the
     /// pages follow. Kept out of this view's state so a scroll redraws only
     /// them, not every page.
@@ -143,10 +139,6 @@ struct StoryFeedView: View {
         }
     }
 
-    /// How far the feed scrolls before the large title is mostly under the
-    /// bar, and the bar's title takes over.
-    private static let largeTitleScrollDistance: CGFloat = 44
-
     var body: some View {
         Group {
             if swipesBetweenTabs {
@@ -176,9 +168,8 @@ struct StoryFeedView: View {
                 }
             }
         }
-        // With the tabs along the bottom, the top bar is only its buttons,
-        // with no fade behind them.
-        .scrollEdgeEffectHidden(tabsPosition == .bottom, for: .top)
+        // The top bar is only its buttons, with no fade behind them.
+        .scrollEdgeEffectHidden(true, for: .top)
         // Inside the bottom bar's inset, so it floats above the bar.
         .statusBanner($banner)
         // Or along the bottom, where the stories scroll beneath them.
@@ -200,27 +191,13 @@ struct StoryFeedView: View {
         // is the list's first row, so it can sit lower than the system's.
         .navigationTitle("Huck")
         .navigationBarTitleDisplayMode(.inline)
-        // The title the large one scrolls into sits at the bar's leading edge,
-        // where the large title was, rather than centered.
+        // The bar is only its buttons: no title, even once the large one
+        // has scrolled away.
         .toolbar {
             // Takes the centered title's place, and shows nothing.
             ToolbarItem(placement: .principal) {
                 Color.clear.frame(width: 1, height: 1)
                     .accessibilityHidden(true)
-            }
-            // With the tabs along the bottom, the bar is only its buttons.
-            if showsLargeTitle {
-                ToolbarItem(placement: .topBarLeading) {
-                    // Says whose stories these are once the large title has
-                    // scrolled away.
-                    Text("Hacker News by Huck")
-                        .font(.headline)
-                        .fixedSize()
-                        .opacity(isTitleInBar ? 1 : 0)
-                        .accessibilityHidden(!isTitleInBar)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                .sharedBackgroundVisibility(.hidden)
             }
         }
     }
@@ -288,8 +265,8 @@ struct StoryFeedView: View {
             .scrollIndicators(.hidden)
             .ignoresSafeArea()
 
-            // With the tabs along the bottom, each page has its own title,
-            // and the top bar is only its buttons, with no fade behind them.
+            // With the tabs along the bottom, each page has its own title
+            // instead.
             if showsLargeTitle {
                 FloatingFeedHeader(offsets: scrollOffsets, tab: tab, topInset: barInsets.top) {
                     VStack(spacing: 0) {
@@ -305,39 +282,10 @@ struct StoryFeedView: View {
                         headerHeight = $0
                     }
                 }
-
-                // The fade under the bar. A list nested in the pager gets a hard
-                // edge from the system rather than the soft one a lone list has,
-                // so the system's is hidden and this stands in for it, over the
-                // title and pills as well as the stories.
-                Rectangle()
-                    .fill(storyStyle == .cards ? .themeGroupedBackground : .themeBackground)
-                    .mask {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .black, location: 0),
-                                .init(color: .black, location: 0.7),
-                                .init(color: .clear, location: 1),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-                    // A little past the bar, over the space above the title.
-                    .frame(height: barInsets.top + 8)
-                    .ignoresSafeArea(edges: .top)
-                    .allowsHitTesting(false)
             }
         }
-        // The fade above stands in for the system's.
-        .scrollEdgeEffectHidden(true, for: .top)
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: {
             barInsets = $0
-        }
-        // The bar's title follows the page now showing.
-        .onChange(of: tab) {
-            let isTitleInBar = (scrollOffsets.byTab[tab] ?? 0) > Self.largeTitleScrollDistance
-            withAnimation(.easeOut(duration: 0.2)) { self.isTitleInBar = isTitleInBar }
         }
     }
 
@@ -396,16 +344,12 @@ struct StoryFeedView: View {
         .padding(.bottom, 9)
     }
 
-    /// Notes how far a page has scrolled, and, for the page showing, whether
-    /// its large title is now under the bar.
+    /// Notes how far a page has scrolled, for the title and pills floating
+    /// over the pages to move with it.
     private func noteScroll(to offset: CGFloat, of pageTab: FeedTab) {
         if swipesBetweenTabs {
             scrollOffsets.byTab[pageTab] = offset
         }
-        guard pageTab == tab else { return }
-        let isTitleInBar = offset > Self.largeTitleScrollDistance
-        guard isTitleInBar != self.isTitleInBar else { return }
-        withAnimation(.easeOut(duration: 0.2)) { self.isTitleInBar = isTitleInBar }
     }
 
     /// Hides a story from the reader's feeds, offering it back for a moment.
@@ -434,12 +378,12 @@ private final class FeedScrollOffsets {
 }
 
 /// The feed's title and pills, drawn over its pages. They sit at the top of
-/// the page showing and move up with it as it scrolls, fading as they pass
-/// under the bar, as the list's own rows do.
+/// the page showing and move up with it as it scrolls, under the bar's
+/// buttons, as the list's own rows do.
 private struct FloatingFeedHeader<Content: View>: View {
     let offsets: FeedScrollOffsets
     let tab: FeedTab
-    /// The height of the bars above, which the header fades under.
+    /// The height of the bars above, which the header starts below.
     let topInset: CGFloat
     @ViewBuilder let content: Content
 
@@ -451,13 +395,6 @@ private struct FloatingFeedHeader<Content: View>: View {
             // where that page has it.
             .animation(.smooth(duration: 0.3), value: tab)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: topInset)
-                    Color.black
-                }
-            }
             .ignoresSafeArea(edges: .top)
     }
 }

@@ -7,8 +7,9 @@
 
 import SwiftUI
 
-/// The app's one screen: the feed, with Search in its toolbar and New Post,
-/// the account and Settings in its ••• menu. Each opens as a sheet.
+/// The app's one screen: the feed, with Search and the account at the top
+/// right, and New Post and Settings in a ••• menu at the top left. Each
+/// opens as a sheet.
 struct FeedView: View {
     @State private var path = NavigationPath()
 
@@ -32,14 +33,23 @@ struct FeedView: View {
         ThreadSplitNavigation(restorationID: "feedRoot", path: $path, opensRoutedLinks: true) {
             StoryFeedView(selection: $feedTab, path: $path)
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu("More", systemImage: "ellipsis") {
+                            FeedMenu(path: $path, sheet: $sheet)
+                                // Icons match their text, not the app's orange tint.
+                                .tint(.primary)
+                        }
+                        .accessibilityIdentifier("More")
+                    }
+                    // Separate items, which still share one glass capsule.
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Search", systemImage: "magnifyingglass") { sheet = .search }
+                            .accessibilityIdentifier("Search")
                     }
-                }
-                .toolbarOverflowMenu {
-                    FeedMenu(path: $path, sheet: $sheet)
-                        // Icons match their text, not the app's orange tint.
-                        .tint(.primary)
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Account", systemImage: "person.crop.circle") { sheet = .account }
+                            .accessibilityIdentifier("Account")
+                    }
                 }
                 .navigationDestination(for: ItemNavigation.self) { navigation in
                     StoryDetailsView(from: navigation, path: $path)
@@ -75,7 +85,7 @@ private enum FeedSheet: String, Identifiable {
     var id: Self { self }
 }
 
-/// The feed's ••• menu: New Post, the account, Settings, and Debug when it's
+/// The feed's ••• menu: New Post, Hide Read, Settings, and Debug when it's
 /// on. Its own view so it can read `composeNewPost`, which
 /// `storyActionsEnabled()` supplies only to the views inside the navigation
 /// stack.
@@ -111,7 +121,6 @@ private struct FeedMenu: View {
             Toggle("Hide Read", systemImage: "eye.slash", isOn: hidesRead)
         }
         Section {
-            Button("Account", systemImage: "person.crop.circle") { sheet = .account }
             Button("Settings", systemImage: "gearshape") { sheet = .settings }
             if isDebugModeEnabled, DebugMode.isAvailable {
                 Button("Debug", systemImage: "ladybug") { sheet = .debug }

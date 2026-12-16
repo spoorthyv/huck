@@ -47,7 +47,7 @@ final class FixtureRecording: XCTestCase {
         app.pause(3)
 
         // The signed-out Account page.
-        app.tapMenuItem("Account")
+        app.toolbarButton("Account").tap()
         app.pause(3)
         app.closeSheet()
         app.pause(1)
