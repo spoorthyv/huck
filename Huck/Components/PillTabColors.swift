@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import Synchronization
 
 /// The category pills' colors, worked out to give the same contrast as the
 /// Mail app's category tabs rather than fixed per theme, so the pills read
@@ -33,6 +34,17 @@ nonisolated enum PillTabColors {
     /// lightness in Mail's contrast range where that hue can be most colorful.
     /// A muted `color` is a shade instead (see `selectedShade(of:)`).
     static func selectedFill(for color: Color.Resolved) -> Color.Resolved {
+        // Searched for once per color: every redraw of the bar asks again.
+        if let fill = selectedFills.withLock({ $0[color] }) { return fill }
+        let fill = searchSelectedFill(for: color)
+        selectedFills.withLock { $0[color] = fill }
+        return fill
+    }
+
+    /// Selected fills already found, by the color they were found for.
+    private static let selectedFills = Mutex<[Color.Resolved: Color.Resolved]>([:])
+
+    private static func searchSelectedFill(for color: Color.Resolved) -> Color.Resolved {
         let source = OKLCH(color)
         guard source.chroma >= mutedChroma else { return selectedShade(of: source) }
         // The title's contrast, in steps across Mail's range, paired with the

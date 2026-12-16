@@ -237,33 +237,42 @@ struct StoryFeedView: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(pills, id: \.tab) { pill in
-                        FeedPage(
-                            tab: pill.tab,
-                            path: $path,
-                            allowsSwipeActions: false,
-                            contentTopInset: floatsHeader ? headerHeight : 0,
-                            onScroll: { noteScroll(to: $0, of: pill.tab) },
-                            hide: hide
-                        ) {
-                            if floatsHeader {
-                                Color.clear
-                                    .frame(height: headerHeight)
-                                    .listRowInsets(EdgeInsets())
-                                    .listRowSeparator(.hidden)
-                                    .accessibilityHidden(true)
-                                    .id(FeedPage<EmptyView>.topRowID)
-                            } else {
-                                // Each page's own title, naming it, which
-                                // slides with the page.
-                                largeTitle(pill.title, for: pill.tab)
-                                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                                    .listRowSeparator(.hidden)
-                                    .id(FeedPage<EmptyView>.topRowID)
+                        // Skips the page while none of what it shows has
+                        // changed, so turning to another page doesn't re-run
+                        // every page's list.
+                        UnchangedPage(inputs: PageInputs(
+                            tab: pill.tab, title: pill.title, floatsHeader: floatsHeader,
+                            showsTitle: showsTitle, headerHeight: headerHeight, filters: filters
+                        )) {
+                            FeedPage(
+                                tab: pill.tab,
+                                path: $path,
+                                allowsSwipeActions: false,
+                                contentTopInset: floatsHeader ? headerHeight : 0,
+                                onScroll: { noteScroll(to: $0, of: pill.tab) },
+                                hide: hide
+                            ) {
+                                if floatsHeader {
+                                    Color.clear
+                                        .frame(height: headerHeight)
+                                        .listRowInsets(EdgeInsets())
+                                        .listRowSeparator(.hidden)
+                                        .accessibilityHidden(true)
+                                        .id(FeedPage<EmptyView>.topRowID)
+                                } else {
+                                    // Each page's own title, naming it, which
+                                    // slides with the page.
+                                    largeTitle(pill.title, for: pill.tab)
+                                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                                        .listRowSeparator(.hidden)
+                                        .id(FeedPage<EmptyView>.topRowID)
+                                }
                             }
+                            // The pager runs under the bars, which takes their insets
+                            // from the pages; each list is handed them back, so its
+                            // rows start clear of the bars and scroll beneath them.
                         }
-                        // The pager runs under the bars, which takes their insets
-                        // from the pages; each list is handed them back, so its
-                        // rows start clear of the bars and scroll beneath them.
+                        .equatable()
                         .safeAreaPadding(.top, barInsets.top)
                         .safeAreaPadding(.bottom, barInsets.bottom)
                         .containerRelativeFrame([.horizontal, .vertical])
@@ -463,6 +472,29 @@ private struct FloatingFeedHeader<Content: View>: View {
 /// One feed or collection as a list of its stories, below whatever rows the
 /// screen puts at its top. Owns the feed: loads it, keeps it filtered, and
 /// refreshes it on a pull. Changing `tab` swaps in that tab's feed.
+/// A page that SwiftUI leaves alone while `inputs` stay the same, whatever
+/// else its parent changed. Its callbacks write through state, so an older
+/// copy of them does the same as a newer one.
+private struct UnchangedPage<Inputs: Equatable, Content: View>: View, Equatable {
+    let inputs: Inputs
+    @ViewBuilder let content: Content
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.inputs == rhs.inputs }
+
+    var body: some View { content }
+}
+
+/// What a pager page shows that can change: its pill, and the header it
+/// leaves room for.
+private struct PageInputs: Equatable {
+    let tab: FeedTab
+    let title: LocalizedStringKey
+    let floatsHeader: Bool
+    let showsTitle: Bool
+    let headerHeight: CGFloat
+    let filters: FeedFilters
+}
+
 private struct FeedPage<Header: View>: View {
     @Environment(\.hackerNews) private var api
     let tab: FeedTab

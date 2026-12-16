@@ -11,12 +11,19 @@ import SwiftUI
 /// threads opened from its leading column in the detail column beside it. The
 /// default pushes onto the caller's own stack, so outside a split view — or
 /// inside the detail column itself — a thread opens just as any other push.
-struct OpenThreadAction {
+struct OpenThreadAction: Equatable {
     fileprivate let handler: (ItemNavigation, Binding<NavigationPath>) -> Void
 
     func callAsFunction(_ thread: ItemNavigation, from path: Binding<NavigationPath>) {
         handler(thread, path)
     }
+
+    /// Always equal. Each is set from one place, from a body that runs again
+    /// whenever its view does, and its handler only writes state and bindings,
+    /// so any copy does what the latest would. Without this, every new copy
+    /// would count as a change to the environment, and every view reading it,
+    /// such as each story row, would run again.
+    static func == (_: Self, _: Self) -> Bool { true }
 }
 
 extension EnvironmentValues {
@@ -48,12 +55,19 @@ extension EnvironmentValues {
 /// Marks a page in a split view's leading column — a story feed — as where
 /// re-taps of the tab stop going back, so they never leave it for the tab's
 /// first page. Called with the page's depth on the stack as it appears.
-struct TabReselectStopAction {
+struct TabReselectStopAction: Equatable {
     fileprivate let handler: (Int) -> Void
 
     func callAsFunction(depth: Int) {
         handler(depth)
     }
+
+    /// Always equal. Each is set from one place, from a body that runs again
+    /// whenever its view does, and its handler only writes state and bindings,
+    /// so any copy does what the latest would. Without this, every new copy
+    /// would count as a change to the environment, and every view reading it,
+    /// such as each story row, would run again.
+    static func == (_: Self, _: Self) -> Bool { true }
 }
 
 /// A tab's navigation, adapting to the width it's given.
