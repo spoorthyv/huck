@@ -362,7 +362,8 @@ struct StoryFeedView: View {
         }
         .clipShape(.capsule)
         .glassEffect(colorScheme == .dark ? .regular.tint(.black.opacity(0.4)) : .regular, in: .capsule)
-        .padding(.horizontal, 8)
+        // Along the bottom, as wide as the cards above it.
+        .padding(.horizontal, barEdge == .bottom ? StoryCellView.cardRowInsets.leading : 8)
     }
 
     /// Where the pills' glass bar is, if they're in one: along the bottom,
