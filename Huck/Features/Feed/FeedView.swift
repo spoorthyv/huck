@@ -33,6 +33,10 @@ struct FeedView: View {
     /// system's does, rather than riding up over Search's field.
     @State private var isKeyboardShown = false
 
+    /// The space kept clear along the bottom of the screen, for the home
+    /// indicator: none on an iPhone with a Home button.
+    @State private var bottomSafeArea: CGFloat = 0
+
     /// Links opened from outside the app, which open in the feed.
     @Environment(LinkRouter.self) private var linkRouter
 
@@ -92,9 +96,13 @@ struct FeedView: View {
                     .environment(\.closesAsSheet, false)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
+            bottomSafeArea = $0
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isKeyboardShown {
                 FeedTabBar(page: $page)
+                    .padding(.bottom, -FeedTabBar.lowering(below: bottomSafeArea))
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -180,6 +188,15 @@ private struct FeedTabBar: View {
 
     /// The bar's height, which the Search circle matches.
     private static let height: CGFloat = 58
+
+    /// How far the bar sits down into the space kept clear for the home
+    /// indicator: 13pt, so it's lower on the screen, as the system's floating
+    /// bars are, while staying 8pt above the indicator, which runs about
+    /// 13pt up from the screen's edge. Less where that space is shallower,
+    /// and none without one, on an iPhone with a Home button.
+    static func lowering(below bottomSafeArea: CGFloat) -> CGFloat {
+        min(13, max(bottomSafeArea - 21, 0))
+    }
 
     var body: some View {
         HStack(spacing: 8) {

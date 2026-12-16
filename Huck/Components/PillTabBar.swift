@@ -41,17 +41,17 @@ extension PillTab {
 struct PillTabBar<Tab: PillTab>: View {
     let tabs: [Tab]
     @Binding var selection: Tab
-    /// The space around the pills: at the strip's ends, and kept beside a
-    /// pill scrolled into view, and above and below them.
+    /// The space around the pills: at the strip's ends, and above and below
+    /// them.
     var insets = EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16)
     /// The space between pills.
     var spacing: CGFloat = 10
-    /// Whether the strip scrolls to keep the selected pill in its middle,
-    /// as far as its ends allow, rather than only as far as shows it whole.
-    var centersSelection = false
     /// Whether the edit pill stands selected in place of a tab, as when the
     /// tabs' editor is the page showing.
     var isEditSelected = false
+    /// Whether pills that aren't selected sit on a fill of their own, or
+    /// only show their symbols, as on a glass bar that is the fill.
+    var showsUnselectedFill = true
     /// Adds a last pill, a pencil in a filled circle, that runs this to edit the tabs.
     var onEdit: (() -> Void)?
 
@@ -63,33 +63,44 @@ struct PillTabBar<Tab: PillTab>: View {
 
     /// Where the strip is scrolled, and how much of it shows.
     @State private var scrollPosition = ScrollPosition()
-    /// Kept out of the view's state: it changes every frame the strip
-    /// scrolls, and is only read when scrolling it, so it needn't redraw.
+    /// Where the strip's scrolled, and how many scrolls it's been asked for.
+    /// Kept out of the view's state: the first changes every frame the
+    /// strip scrolls, and both are only read when scrolling it, so they
+    /// needn't redraw.
     @State private var strip = StripGeometryBox()
-    /// Each pill's frame along the strip, for scrolling the selected one
-    /// into view.
-    @State private var pillFrames: [Tab: CGRect] = [:]
-    @State private var editPillFrame: CGRect?
+    /// Each pill's frame along the strip, for checking a scroll to the
+    /// selected one came to rest in the right place.
+    @State private var frames: [Pill: CGRect] = [:]
+
+    /// A pill in the strip: one of the tabs, or the last pill, to edit them.
+    private enum Pill: Hashable {
+        case tab(Tab)
+        case edit
+    }
 
     var body: some View {
         let background = ThemeStyle(role: .background).resolve(in: environment).resolve(in: environment)
         let unselectedFill = PillTabColors.unselectedFill(on: background)
         let unselectedSymbol = PillTabColors.unselectedSymbol(on: unselectedFill)
+        let unselectedPillFill = showsUnselectedFill ? Color(unselectedFill) : .clear
         ScrollView(.horizontal) {
             HStack(spacing: spacing) {
-                ForEach(tabs, id: \.self) { tab in
-                    pill(for: tab, unselectedFill: Color(unselectedFill), unselectedSymbol: Color(unselectedSymbol))
+                ForEach(Array(tabs.enumerated()), id: \.element) { position, tab in
+                    pill(for: tab, unselectedFill: unselectedPillFill, unselectedSymbol: Color(unselectedSymbol))
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stripSpace)) } action: {
-                            pillFrames[tab] = $0
+                            frames[.tab(tab)] = $0
                         }
+                        .id(position)
                 }
                 if let onEdit {
-                    editPill(action: onEdit, fill: Color(unselectedFill), symbol: Color(unselectedSymbol))
+                    editPill(action: onEdit, fill: unselectedPillFill, symbol: Color(unselectedSymbol))
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stripSpace)) } action: {
-                            editPillFrame = $0
+                            frames[.edit] = $0
                         }
+                        .id(tabs.count)
                 }
             }
+            .scrollTargetLayout()
             .padding(insets)
             .coordinateSpace(.named(Self.stripSpace))
         }
@@ -104,72 +115,87 @@ struct PillTabBar<Tab: PillTab>: View {
                 revealSelection(animated: false)
             }
         }
+        // A scroll to the selection that comes to rest off its mark, as one
+        // can in a quick run of swipes, is put right.
+        .onScrollPhaseChange { old, new in
+            if old == .animating, new == .idle { correctSelection() }
+        }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         // Animate the pills for selection changes that come from outside the
         // strip — a swipe of a pager below it, say — not just from taps.
-        .animation(.snappy(duration: 0.3), value: selection)
-        .animation(.snappy(duration: 0.3), value: isEditSelected)
-        // Keeps the selected pill on screen, however it was chosen. Read from
-        // its frame rather than the selection, so it goes by the pill's
-        // width once selected, title and all.
-        .onChange(of: selectedFrame, initial: true) { old, _ in
-            revealSelection(animated: old != nil)
+        .animation(Self.motion, value: selection)
+        .animation(Self.motion, value: isEditSelected)
+        // Keeps the selected pill in the middle, however it was chosen.
+        .onChange(of: selectedPill, initial: true) { old, new in
+            revealSelection(animated: old != new)
         }
     }
 
-    /// Scrolls the strip only as far as it takes to show the selected pill
-    /// whole, with the strip's margin beside it. A pill already in full
-    /// view leaves the strip where it is. Or, when `centersSelection` is
-    /// set, scrolls it to the strip's middle, stopping at the strip's ends,
-    /// so the first pills stay at the leading edge.
+    /// Scrolls the strip to keep the selected pill in its middle, as far as
+    /// the strip's ends allow, so the first pills stay at the leading edge
+    /// and the last at the trailing one. Asked for by the pill's place, so the
+    /// scroll view finds the spot from its own layout as it scrolls, the
+    /// pills' new widths and the strip's new length included.
     private func revealSelection(animated: Bool) {
-        // Nothing to go by until the strip has been laid out at a width that
-        // holds the pill. It's laid out narrower while offscreen, say, behind
-        // a pushed page, and a scroll asked for then lands later, once it's
-        // full width.
-        guard let frame = selectedFrame, let strip = strip.geometry,
-              strip.visibleRect.width >= frame.width + 2 * margin else { return }
-        let visible = strip.visibleRect
-        let target: CGFloat
-        if centersSelection {
-            target = frame.midX - visible.width / 2
-        } else if frame.minX - margin < visible.minX {
-            target = frame.minX - margin
-        } else if frame.maxX + margin > visible.maxX {
-            target = frame.maxX + margin - visible.width
-        } else {
-            return
-        }
-        let x = min(max(target, 0), max(strip.contentWidth - visible.width, 0))
-        withAnimation(animated ? .snappy(duration: 0.3) : nil) {
-            scrollPosition.scrollTo(x: x)
-        } completion: {
-            finishReveal(at: x)
-        }
-    }
-
-    /// Finishes a scroll to the strip's end that was asked for while a pill
-    /// grew: the scroll view stops it where the strip ended then, and takes
-    /// its full length only a moment after the pill's done growing. Asked
-    /// for by its edge, since the same point again reads as no change.
-    private func finishReveal(at x: CGFloat) {
+        // Each scroll is numbered, and only the latest goes ahead: in a quick
+        // run of swipes, one asked for earlier but run later would otherwise
+        // carry the strip past the pill now selected.
+        strip.revealCount += 1
+        let reveal = strip.revealCount
+        let position = selectedPosition
+        // Asked for after this update, not during it: a scroll set while the
+        // strip's laid out for the new selection lands at once, unanimated.
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(100))
-            guard let strip = strip.geometry, abs(strip.visibleRect.minX - x) > 0.5,
-                  x >= strip.contentWidth - strip.visibleRect.width - 0.5 else { return }
-            withAnimation(.snappy(duration: 0.2)) {
-                scrollPosition.scrollTo(edge: .trailing)
+            guard reveal == strip.revealCount, let position else { return }
+            withAnimation(animated ? Self.scrollMotion : nil) {
+                scrollPosition.scrollTo(id: position, anchor: .center)
             }
         }
     }
 
-    /// The frame of the pill standing selected, the edit pill's included.
-    private var selectedFrame: CGRect? {
-        isEditSelected ? editPillFrame : pillFrames[selection]
+    /// Puts the selected pill back in the middle if a scroll to it came to
+    /// rest elsewhere. Asked for by point, as the same pill again reads as
+    /// no change.
+    private func correctSelection() {
+        guard let x = centeredOffset(), let geometry = strip.geometry,
+              abs(geometry.visibleRect.minX - x) > 1 else { return }
+        withAnimation(.smooth(duration: 0.3)) {
+            scrollPosition.scrollTo(x: x)
+        }
     }
 
-    /// The space kept beside a pill scrolled into view.
+    /// Where the strip scrolls to put the selected pill in its middle, held
+    /// within its ends. None until the strip has been laid out at a width
+    /// that holds the pill: it's laid out narrower while offscreen, say,
+    /// behind a pushed page.
+    private func centeredOffset() -> CGFloat? {
+        guard let frame = frames[selectedPill], let geometry = strip.geometry,
+              geometry.visibleRect.width >= frame.width + 2 * margin else { return nil }
+        let width = geometry.visibleRect.width
+        return min(max(frame.midX - width / 2, 0), max(geometry.contentWidth - width, 0))
+    }
+
+    /// Where the selected pill stands in the strip, which the pills go by
+    /// for scrolling to them: the edit pill last, after the tabs.
+    private var selectedPosition: Int? {
+        isEditSelected ? tabs.count : tabs.firstIndex(of: selection)
+    }
+
+    /// The pill standing selected, the edit pill included.
+    private var selectedPill: Pill {
+        isEditSelected ? .edit : .tab(selection)
+    }
+
+    /// How the pills grow and shrink as the selection changes.
+    private static var motion: Animation { .snappy(duration: 0.3) }
+
+    /// How the strip scrolls to bring the selection to its middle: a touch
+    /// longer than the pills take, and with no bounce, so it glides along
+    /// behind them rather than snapping.
+    private static var scrollMotion: Animation { .smooth(duration: 0.4) }
+
+    /// The space a pill needs either side of it to be scrolled into view.
     private var margin: CGFloat { insets.leading }
     private static var stripSpace: String { "pillStrip" }
 
@@ -180,7 +206,7 @@ struct PillTabBar<Tab: PillTab>: View {
         let selected = !isEditSelected && selection == tab
         let fill = selected ? tab.resolvedSelectedFill(in: environment) : unselectedFill
         return Button {
-            withAnimation(.snappy(duration: 0.3)) { selection = tab }
+            withAnimation(Self.motion) { selection = tab }
         } label: {
             capsule(selected: selected, fill: fill) {
                 HStack(spacing: size.iconSpacing) {
@@ -208,7 +234,7 @@ struct PillTabBar<Tab: PillTab>: View {
     private func editPill(action: @escaping () -> Void, fill: Color, symbol: Color) -> some View {
         let selected = isEditSelected
         return Button {
-            withAnimation(.snappy(duration: 0.3)) { action() }
+            withAnimation(Self.motion) { action() }
         } label: {
             capsule(selected: selected, fill: selected ? Color(.systemGray) : fill) {
                 HStack(spacing: size.iconSpacing) {
@@ -255,6 +281,9 @@ private struct StripGeometry: Equatable {
 /// observe, so writing it redraws nothing.
 private final class StripGeometryBox {
     var geometry: StripGeometry?
+    /// How many scrolls to the selection have been asked for, so a late one
+    /// can tell it's been superseded.
+    var revealCount = 0
 }
 
 #Preview {

@@ -32,6 +32,7 @@ struct StoryFeedView: View {
     @State private var pagerTarget: PagerPage?
 
     @Environment(\.markTabReselectStop) private var markTabReselectStop
+    @Environment(\.colorScheme) private var colorScheme
 
     /// The filters turned on in Settings, which the large title describes.
     @AppStorage(FeedSettings.filtersKey) private var filters = FeedFilters()
@@ -45,7 +46,7 @@ struct StoryFeedView: View {
 
     /// Whether the large title shows, switched off in Settings to give the
     /// stories its room. The filters' note under it stays.
-    @AppStorage(FeedSettings.showsTitleKey) private var showsTitle = true
+    @AppStorage(FeedSettings.showsTitleKey) private var showsTitle = false
 
     /// Keeps the reader's hidden stories, which the feed's filters leave out.
     /// Hiding is kept on the device, so it needs no account.
@@ -172,17 +173,20 @@ struct StoryFeedView: View {
                 }
             }
         }
-        // With no title, the pills stay put at the top, and the stories
-        // scroll under them, fading as they go.
+        // With no title, the pills stay put at the top in a glass bar, as
+        // they are along the bottom, and the stories scroll under it.
+        // As designed in Figma: 8pt in from each side, 4pt below the status
+        // bar, and 9pt above the first story.
         .safeAreaBar(edge: .top, spacing: 0) {
             if pinsPills {
-                pillBar
+                glassPillBar(pinned: true)
+                    .padding(.horizontal, 8)
+                    .padding(.top, -4)
+                    .padding(.bottom, 4)
             }
         }
-        // The top bar is only its buttons, with no fade behind them; pinned
-        // pills keep theirs.
-        .scrollEdgeEffectHidden(!pinsPills, for: .top)
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        // The top bar is only its buttons, with no edge behind them.
+        .scrollEdgeEffectHidden(true, for: .top)
         // Inside the bottom bar's inset, so it floats above the bar.
         .statusBanner($banner)
         // Or along the bottom, where the stories scroll beneath them.
@@ -327,23 +331,31 @@ struct StoryFeedView: View {
     }
 
     /// The same pills as a bar along the bottom of the screen, in a Liquid
-    /// Glass capsule the stories scroll under. Pills scrolled past its ends
-    /// are clipped to its rounded sides.
+    /// Glass capsule the stories scroll under.
     private var bottomPillBar: some View {
+        glassPillBar(pinned: false)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 4)
+    }
+
+    /// The pills in a Liquid Glass capsule the stories scroll under: along
+    /// the bottom, or `pinned` at the top with no title. Pinned, the glass is
+    /// their only fill: they sit side by side as bare symbols, and in dark
+    /// mode the glass is tinted toward black to match the tab bar below it.
+    /// Pills scrolled past its ends are clipped to its rounded sides.
+    private func glassPillBar(pinned: Bool) -> some View {
         PillTabBar(
             tabs: pills,
             selection: pillSelection,
             insets: EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8),
-            spacing: 8,
-            centersSelection: true,
-            isEditSelected: showsEditPage && isOnEditPage
+            spacing: pinned ? 0 : 8,
+            isEditSelected: showsEditPage && isOnEditPage,
+            showsUnselectedFill: !pinned
         ) {
             editTabs()
         }
         .clipShape(.capsule)
-        .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 4)
+        .glassEffect(pinned && colorScheme == .dark ? .regular.tint(.black.opacity(0.4)) : .regular, in: .capsule)
     }
 
     /// Whether the feed's large title is "Huck", one title over all the
@@ -568,9 +580,6 @@ private struct FeedPage<Header: View>: View {
         .listStyle(.plain)
         // Lets the title row be as short as its text.
         .environment(\.defaultMinListRowHeight, 0)
-        // The soft fade under the bar the system large title had, not the
-        // hard-edged band an inline bar gets.
-        .scrollEdgeEffectStyle(.soft, for: .top)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.y + geometry.contentInsets.top
         } action: { _, offset in

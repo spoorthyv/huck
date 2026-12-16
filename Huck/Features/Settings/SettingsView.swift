@@ -19,8 +19,8 @@ enum FeedSettings {
     /// Whether a story's card carries a heart that favorites it, in place of
     /// the bookmark that opens the save sheet. Off by default.
     static let showsFavoriteButtonKey = "feed.showsFavoriteButton"
-    /// Whether the feed shows its large title over the stories. On by
-    /// default.
+    /// Whether the feed shows its large title over the stories. Off by
+    /// default, with the tabs on top pinned in a glass bar instead.
     static let showsTitleKey = "feed.showsTitle"
 }
 
@@ -58,7 +58,7 @@ struct SettingsView: View {
     @AppStorage(StoryStyle.storageKey) private var storyStyle: StoryStyle = .default
     @AppStorage(FeedSettings.swipesBetweenTabsKey) private var swipesBetweenTabs = false
     @AppStorage(FeedSettings.showsFavoriteButtonKey) private var showsFavoriteButton = false
-    @AppStorage(FeedSettings.showsTitleKey) private var showsFeedTitle = true
+    @AppStorage(FeedSettings.showsTitleKey) private var showsFeedTitle = false
 
     @AppStorage(ReadingSettings.formatsCodeKey) private var formatsCode = true
     @AppStorage(ReadingSettings.formatsQuotesKey) private var formatsQuotes = true
