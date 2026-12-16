@@ -19,7 +19,7 @@ import SwiftUI
 /// - a tab not selected is a fill barely set off its background, about
 ///   1.21:1, under a grey symbol at about 4.1:1 against that fill.
 nonisolated enum PillTabColors {
-    static let selectedTitleContrast: ClosedRange<Float> = 3.0 ... 4.3
+    static let selectedTitleContrast: ClosedRange<Float> = 3.0...4.3
     static let selectedChroma: Float = 0.13
     /// Below this, a color is muted (brown, say) and becomes a shade.
     static let mutedChroma: Float = 0.1
@@ -38,7 +38,7 @@ nonisolated enum PillTabColors {
         // The title's contrast, in steps across Mail's range, paired with the
         // most chroma the hue can have at the luminance it gives the fill.
         let steps = 13
-        let candidates = (0 ... steps).map { step in
+        let candidates = (0...steps).map { step in
             let ratio = selectedTitleContrast.lowerBound
                 + (selectedTitleContrast.upperBound - selectedTitleContrast.lowerBound) * Float(step) / Float(steps)
             let fillLuminance = luminance(forContrastWithWhite: ratio)
@@ -115,10 +115,10 @@ nonisolated enum PillTabColors {
     /// The largest value in `range` for which `holds` is true, given that it's
     /// true below some point and false above it; the lower bound if it never
     /// holds.
-    private static func bisect(in range: ClosedRange<Float> = 0 ... 1, _ holds: (Float) -> Bool) -> Float {
+    private static func bisect(in range: ClosedRange<Float> = 0...1, _ holds: (Float) -> Bool) -> Float {
         var (low, high) = (range.lowerBound, range.upperBound)
         if holds(high) { return high }
-        for _ in 0 ..< 24 {
+        for _ in 0..<24 {
             let middle = (low + high) / 2
             if holds(middle) { low = middle } else { high = middle }
         }
@@ -137,7 +137,7 @@ nonisolated enum PillTabColors {
 
     /// The most chroma `hue` can have at `luminance` and stay within sRGB.
     private static func maximumChroma(hue: Float, luminance: Float) -> Float {
-        bisect(in: 0 ... 0.4) { chroma in
+        bisect(in: 0...0.4) { chroma in
             OKLCH(lightness: lightness(chroma: chroma, hue: hue, luminance: luminance), chroma: chroma, hue: hue)
                 .linear.isInGamut
         }
@@ -201,7 +201,7 @@ nonisolated enum PillTabColors {
 
         /// Within sRGB, give or take rounding.
         var isInGamut: Bool {
-            [red, green, blue].allSatisfy { (-0.0001 ... 1.0001).contains($0) }
+            [red, green, blue].allSatisfy { (-0.0001...1.0001).contains($0) }
         }
     }
 }

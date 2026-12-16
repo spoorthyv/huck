@@ -348,20 +348,20 @@ struct SearchView: View {
 
     @ViewBuilder
     private var hackerNewsResults: some View {
-            switch model.results {
-            case nil:
-                prompt
-            case let .stories(feed):
-                StoryList(feed: feed, path: $path, emptyState: noResults, failureTitle: "Couldn't Search")
-            case let .comments(feed):
-                PaginatedList(feed: feed, emptyState: noResults, failureTitle: "Couldn't Search") { comment in
-                    UserCommentRow(comment: comment, path: $path)
-                }
-            case let .users(feed):
-                PaginatedList(feed: feed, emptyState: noResults, failureTitle: "Couldn't Search") { user in
-                    UserResultRow(user: user, path: $path)
-                }
+        switch model.results {
+        case nil:
+            prompt
+        case let .stories(feed):
+            StoryList(feed: feed, path: $path, emptyState: noResults, failureTitle: "Couldn't Search")
+        case let .comments(feed):
+            PaginatedList(feed: feed, emptyState: noResults, failureTitle: "Couldn't Search") { comment in
+                UserCommentRow(comment: comment, path: $path)
             }
+        case let .users(feed):
+            PaginatedList(feed: feed, emptyState: noResults, failureTitle: "Couldn't Search") { user in
+                UserResultRow(user: user, path: $path)
+            }
+        }
     }
 
     private var prompt: EmptyFeedView {

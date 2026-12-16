@@ -140,6 +140,7 @@ struct ThreadSplitNavigation<Root: View>: View {
     private var shownThread: ItemNavigation? {
         horizontalSizeClass == .compact && preferredCompactColumn != .detail ? nil : selectedThread
     }
+
     /// Pages pushed within the detail column, above `selectedThread`.
     @State private var detailPath = NavigationPath()
     /// Which column is on top once collapsed: the detail column while a thread

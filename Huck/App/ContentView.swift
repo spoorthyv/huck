@@ -83,67 +83,67 @@ struct ContentView: View {
         FeedView()
             .tint(.primary)
             .preferredColorScheme(appTheme.theme.colorScheme)
-        .environment(\.theme, appTheme.theme)
-        // Read once here rather than in every story row, and applied at the
-        // root, as split view columns take their environment from above the
-        // split view rather than from their stacks.
-        .environment(\.thumbnailPosition, thumbnailPosition)
-        .environment(\.thumbnailSize, thumbnailSize)
-        .environment(\.titleTapAction, titleTapAction)
-        .environment(\.pillTabSize, pillTabSize)
-        .environment(\.hackerNews, api)
-        .environment(session)
-        .environment(interactionStore)
-        .environment(interactionSync)
-        .environment(recentlyViewedStore)
-        .environment(collectionsStore)
-        .environment(blockedUsersStore)
-        .environment(linkRouter)
-        // `huck://` links. Any that isn't a Hacker News page is ignored, as
-        // there's nothing in Huck to show for it.
-        .onOpenURL { url in
-            linkRouter.open(url)
-        }
-        // Launch.
-        .task {
-            await interactionSync.refresh()
-        }
-        // Warm the main feeds, so the first visit to each is already
-        // populated instead of loading on appear.
-        .task(priority: .medium) {
-            await api.warmLaunchFeeds(includingThumbnails: thumbnailSize != .hidden)
-        }
-        // Collections changed on the user's other devices, for the app's lifetime.
-        .task {
-            await collectionsStore.observeCloudChanges()
-        }
-        // MetricKit's crash and performance reports, for the app's lifetime.
-        .task {
-            await DiagnosticsStore.shared.observe()
-        }
-        // Returning to the foreground, where the drift most likely happened —
-        // the user may have been on the HN site in between. Re-derive the session
-        // first, since the auth cookie may have expired or changed while away.
-        // Collections re-merge too, in case iCloud changed them while suspended.
-        // `onChange` doesn't fire for the initial phase, so this doesn't double
-        // up with `.task` or the stores' launch work.
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            session.refresh()
-            Task { await interactionSync.refresh() }
-            collectionsStore.syncWithCloud()
-        }
-        // The single reaction to the account changing, however it changed — the
-        // gate's login sheet, the Account tab, an expiry noticed on foreground.
-        // Every per-user store is re-pointed here, so no login path can leave one
-        // behind. Order matters: the stores key their persistence off the session,
-        // so reconciling before they reload would write the new account's state
-        // into the old account's file.
-        .onChange(of: session.account) {
-            interactionStore.loadForCurrentUser()
-            recentlyViewedStore.adoptGuestHistory()
-            Task { await interactionSync.refresh() }
-        }
+            .environment(\.theme, appTheme.theme)
+            // Read once here rather than in every story row, and applied at the
+            // root, as split view columns take their environment from above the
+            // split view rather than from their stacks.
+            .environment(\.thumbnailPosition, thumbnailPosition)
+            .environment(\.thumbnailSize, thumbnailSize)
+            .environment(\.titleTapAction, titleTapAction)
+            .environment(\.pillTabSize, pillTabSize)
+            .environment(\.hackerNews, api)
+            .environment(session)
+            .environment(interactionStore)
+            .environment(interactionSync)
+            .environment(recentlyViewedStore)
+            .environment(collectionsStore)
+            .environment(blockedUsersStore)
+            .environment(linkRouter)
+            // `huck://` links. Any that isn't a Hacker News page is ignored, as
+            // there's nothing in Huck to show for it.
+            .onOpenURL { url in
+                linkRouter.open(url)
+            }
+            // Launch.
+            .task {
+                await interactionSync.refresh()
+            }
+            // Warm the main feeds, so the first visit to each is already
+            // populated instead of loading on appear.
+            .task(priority: .medium) {
+                await api.warmLaunchFeeds(includingThumbnails: thumbnailSize != .hidden)
+            }
+            // Collections changed on the user's other devices, for the app's lifetime.
+            .task {
+                await collectionsStore.observeCloudChanges()
+            }
+            // MetricKit's crash and performance reports, for the app's lifetime.
+            .task {
+                await DiagnosticsStore.shared.observe()
+            }
+            // Returning to the foreground, where the drift most likely happened —
+            // the user may have been on the HN site in between. Re-derive the session
+            // first, since the auth cookie may have expired or changed while away.
+            // Collections re-merge too, in case iCloud changed them while suspended.
+            // `onChange` doesn't fire for the initial phase, so this doesn't double
+            // up with `.task` or the stores' launch work.
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                session.refresh()
+                Task { await interactionSync.refresh() }
+                collectionsStore.syncWithCloud()
+            }
+            // The single reaction to the account changing, however it changed — the
+            // gate's login sheet, the Account tab, an expiry noticed on foreground.
+            // Every per-user store is re-pointed here, so no login path can leave one
+            // behind. Order matters: the stores key their persistence off the session,
+            // so reconciling before they reload would write the new account's state
+            // into the old account's file.
+            .onChange(of: session.account) {
+                interactionStore.loadForCurrentUser()
+                recentlyViewedStore.adoptGuestHistory()
+                Task { await interactionSync.refresh() }
+            }
     }
 }
 

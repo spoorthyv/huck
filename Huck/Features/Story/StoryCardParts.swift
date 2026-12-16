@@ -187,7 +187,6 @@ struct StoryActionRow: View {
         .accessibilityLabel(isFavorited ? Text("Unfavorite") : Text("Favorite"))
     }
 
-
     private var commentCount: some View {
         HStack(spacing: 5) {
             Image(systemName: "bubble")
