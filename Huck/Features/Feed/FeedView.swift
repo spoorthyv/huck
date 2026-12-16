@@ -158,8 +158,28 @@ private struct FeedTabBar: View {
 
     @Namespace private var selection
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// In dark mode the glass is tinted toward black, so the bar reads as a
+    /// dark, see-through strip rather than grey; light mode keeps plain glass.
+    private var glass: Glass {
+        colorScheme == .dark ? .regular.tint(.black.opacity(0.4)).interactive() : .regular.interactive()
+    }
+
+    /// The pill behind the page showing: a lighter tint of the bar.
+    private var selectionFill: Color {
+        colorScheme == .dark ? .white.opacity(0.12) : .primary.opacity(0.12)
+    }
+
+    /// Icons of the tabs not showing: a little softer than the selected one,
+    /// but well short of the system's grey secondary.
+    private static let unselectedStyle = Color.primary.opacity(0.8)
+
+    /// A tab's size, and its selected pill's.
+    private static let tabSize = CGSize(width: 64, height: 44)
+
     /// The bar's height, which the Search circle matches.
-    private static let height: CGFloat = 52
+    private static let height: CGFloat = 58
 
     var body: some View {
         HStack(spacing: 8) {
@@ -171,13 +191,12 @@ private struct FeedTabBar: View {
                     tab("Debug", systemImage: "ladybug", for: .debug)
                 }
             }
-            .padding(4)
+            .padding(.horizontal, 5)
             .frame(height: Self.height)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassEffect(glass, in: .capsule)
 
             searchButton
         }
-        .padding(.bottom, 4)
     }
 
     /// One of the bar's tabs: its icon alone, its title read by VoiceOver.
@@ -188,13 +207,13 @@ private struct FeedTabBar: View {
         } label: {
             Image(systemName: systemImage)
                 .symbolVariant(isSelected ? .fill : .none)
-                .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                .frame(width: 60, height: Self.height - 8)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(isSelected ? Color.primary : Self.unselectedStyle)
+                .frame(width: Self.tabSize.width, height: Self.tabSize.height)
                 .background {
                     if isSelected {
                         Capsule()
-                            .fill(Color.primary.opacity(0.12))
+                            .fill(selectionFill)
                             .matchedGeometryEffect(id: "selection", in: selection)
                     }
                 }
@@ -213,18 +232,19 @@ private struct FeedTabBar: View {
             withAnimation(.snappy(duration: 0.25)) { page = .search }
         } label: {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 19, weight: isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .font(.system(size: 20, weight: isSelected ? .bold : .medium))
+                .foregroundStyle(isSelected ? Color.primary : Self.unselectedStyle)
                 .frame(width: Self.height, height: Self.height)
                 .background {
                     if isSelected {
-                        Circle().fill(Color.primary.opacity(0.12)).padding(4)
+                        Circle().fill(selectionFill)
+                            .padding((Self.height - Self.tabSize.height) / 2)
                     }
                 }
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .glassEffect(glass, in: .circle)
         .accessibilityLabel("Search")
         .accessibilityIdentifier("Search")
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
