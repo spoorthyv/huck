@@ -175,18 +175,21 @@ struct StoryFeedView: View {
         }
         // With no title, the pills stay put at the top in a glass bar, as
         // they are along the bottom, and the stories scroll under it.
-        // As designed in Figma: 8pt in from each side, 4pt below the status
-        // bar, and 9pt above the first story.
+        // 8pt in from each side, 2pt into the status bar's height (about 9pt
+        // below the Dynamic Island), and 11pt above the first story.
         .safeAreaBar(edge: .top, spacing: 0) {
             if pinsPills {
                 glassPillBar(pinned: true)
                     .padding(.horizontal, 8)
-                    .padding(.top, -4)
-                    .padding(.bottom, 4)
+                    .padding(.top, -2)
+                    .padding(.bottom, 6)
             }
         }
-        // The top bar is only its buttons, with no edge behind them.
-        .scrollEdgeEffectHidden(true, for: .top)
+        // Stories scrolling under the pinned tabs blur away progressively,
+        // from the tabs' lower edge to the top of the screen. Without them,
+        // the top bar is only its buttons, with no edge behind them.
+        .scrollEdgeEffectHidden(!pinsPills, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         // Inside the bottom bar's inset, so it floats above the bar.
         .statusBanner($banner)
         // Or along the bottom, where the stories scroll beneath them.
