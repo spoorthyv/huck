@@ -17,23 +17,13 @@ extension XCUIApplication {
         return app
     }
 
-    /// One of the feed's buttons: Search, Account, or More for its •••
-    /// menu. With the tabs along the bottom they're in the top bar; with
-    /// the tabs on top, in a bar along the bottom, so they're found by
-    /// their identifier wherever they are.
+    /// One of the feed's buttons: Search, Account or Settings. With the tabs
+    /// along the bottom they're in the top bar; with the tabs on top, in a
+    /// bar along the bottom, so they're found by their identifier wherever
+    /// they are.
     @MainActor
     func toolbarButton(_ label: String) -> XCUIElement {
         buttons.matching(identifier: label).firstMatch
-    }
-
-    /// Opens the feed's ••• menu, there with the tabs along the bottom, and
-    /// taps `item`: New Post or Settings.
-    @MainActor
-    func tapMenuItem(_ item: String) {
-        toolbarButton("More").tap()
-        let button = buttons[item].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 5))
-        button.tap()
     }
 
     /// Closes the page open over the feed: a sheet, with the feed's tabs

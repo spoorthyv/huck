@@ -8,9 +8,9 @@
 import SwiftUI
 
 /// The app's front: the feed, and the pages beside it. With the feed's tabs
-/// along the bottom, Search and the account sit at the top right, and New
-/// Post and Settings in a ••• menu at the top left, each opening as a
-/// sheet. With its tabs on top, the top bar is empty, and the feed, the
+/// along the bottom, Search and the account sit at the top right, and
+/// Settings at the top left, or with them when the feed has its title,
+/// each opening as a sheet. With its tabs on top, the top bar is empty, and the feed, the
 /// account, Search and Settings are pages switched between from a small
 /// glass tab bar along the bottom.
 struct FeedView: View {
@@ -37,15 +37,18 @@ struct FeedView: View {
     /// system's does, rather than riding up over Search's field.
     @State private var isKeyboardShown = false
 
-    /// The space kept clear along the bottom of the screen, for the home
-    /// indicator: none on an iPhone with a Home button.
-    @State private var bottomSafeArea: CGFloat = 0
-
     /// Links opened from outside the app, which open in the feed.
     @Environment(LinkRouter.self) private var linkRouter
 
     /// Where the feed's tabs are, which decides where its buttons go.
     @AppStorage(FeedTabsPosition.storageKey) private var tabsPosition: FeedTabsPosition = .top
+
+    /// Whether the feed shows its large title, which Settings moves aside for.
+    @AppStorage(FeedSettings.showsTitleKey) private var showsTitle = false
+
+    /// Debug mode, switched on in Settings. Re-checked against the build, so a
+    /// setting left on while developing never shows in a release build.
+    @AppStorage(DebugMode.enabledKey) private var isDebugModeEnabled = false
 
     var body: some View {
         Group {
@@ -107,13 +110,10 @@ struct FeedView: View {
         .onChange(of: page) { _, page in
             if let page, FeedSheet.kept.contains(page) { keptPages.insert(page) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
-            bottomSafeArea = $0
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isKeyboardShown {
                 FeedTabBar(page: $page)
-                    .padding(.bottom, -FeedTabBar.lowering(below: bottomSafeArea))
+                    .lowersIntoHomeIndicator()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -144,19 +144,14 @@ struct FeedView: View {
 }
 
 extension FeedView {
-    /// The ••• menu at the top left, and Search and the account at the
-    /// top right.
+    /// Search and the account at the top right, sharing one glass capsule.
+    /// Settings sits alone at the top left, or, with the feed's title on,
+    /// after them, so the left is clear above the title. Debug follows
+    /// Settings when it's on. New Post is on the account's page, and Hide
+    /// Read in Settings.
     @ToolbarContentBuilder
     private var topBarButtons: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Menu("More", systemImage: "ellipsis") {
-                FeedMenu(path: $path, sheet: $sheet)
-                    // Icons match their text, not the app's orange tint.
-                    .tint(.primary)
-            }
-            .accessibilityIdentifier("More")
-        }
-        // Separate items, which still share one glass capsule.
+        let settingsPlacement: ToolbarItemPlacement = showsTitle ? .topBarTrailing : .topBarLeading
         ToolbarItem(placement: .topBarTrailing) {
             Button("Search", systemImage: "magnifyingglass") { sheet = .search }
                 .accessibilityIdentifier("Search")
@@ -164,6 +159,16 @@ extension FeedView {
         ToolbarItem(placement: .topBarTrailing) {
             Button("Account", systemImage: "person.crop.circle") { sheet = .account }
                 .accessibilityIdentifier("Account")
+        }
+        ToolbarItem(placement: settingsPlacement) {
+            Button("Settings", systemImage: "gearshape") { sheet = .settings }
+                .accessibilityIdentifier("Settings")
+        }
+        if isDebugModeEnabled, DebugMode.isAvailable {
+            ToolbarItem(placement: settingsPlacement) {
+                Button("Debug", systemImage: "ladybug") { sheet = .debug }
+                    .accessibilityIdentifier("Debug")
+            }
         }
     }
 }
@@ -229,7 +234,7 @@ private struct FeedTabBar: View {
     }
 
     /// The space at either end of the row of tabs, inside the bar's glass.
-    private static let inset: CGFloat = 5
+    private static let inset: CGFloat = 6
 
     /// How far the bar's glass swells on every side while the lens is up.
     private static let swell: CGFloat = 5
@@ -266,19 +271,10 @@ private struct FeedTabBar: View {
     private static let unselectedStyle = Color.primary.opacity(0.8)
 
     /// A tab's size, and its selected pill's.
-    private static let tabSize = CGSize(width: 64, height: 44)
+    private static let tabSize = CGSize(width: 64, height: 46)
 
     /// The bar's height, which the Search circle matches.
     private static let height: CGFloat = 58
-
-    /// How far the bar sits down into the space kept clear for the home
-    /// indicator: 13pt, so it's lower on the screen, as the system's floating
-    /// bars are, while staying 8pt above the indicator, which runs about
-    /// 13pt up from the screen's edge. Less where that space is shallower,
-    /// and none without one, on an iPhone with a Home button.
-    static func lowering(below bottomSafeArea: CGFloat) -> CGFloat {
-        min(13, max(bottomSafeArea - 21, 0))
-    }
 
     var body: some View {
         let tabs = tabs
@@ -506,50 +502,6 @@ private enum FeedSheet: String, Identifiable {
     /// The pages kept once opened in their tabs. Not Search, which brings up
     /// its field each time it's opened, nor Debug, seldom opened.
     static let kept: [FeedSheet] = [.account, .settings]
-}
-
-/// The feed's ••• menu: New Post, Hide Read, Settings, and Debug when it's
-/// on. Its own view so it can read `composeNewPost`, which
-/// `storyActionsEnabled()` supplies only to the views inside the navigation
-/// stack.
-private struct FeedMenu: View {
-    @Binding var path: NavigationPath
-    @Binding var sheet: FeedSheet?
-    @Environment(\.composeNewPost) private var composeNewPost
-    @Environment(\.openThread) private var openThread
-
-    /// Debug mode, switched on in Settings. Re-checked against the build, so a
-    /// setting left on while developing never shows in a release build.
-    @AppStorage(DebugMode.enabledKey) private var isDebugModeEnabled = false
-
-    /// The feeds' filters, of which Hide Read is switched here as well as in
-    /// Settings.
-    @AppStorage(FeedSettings.filtersKey) private var feedFilters = FeedFilters()
-
-    private var hidesRead: Binding<Bool> {
-        Binding {
-            feedFilters.contains(.hideRead)
-        } set: { isOn in
-            feedFilters.set(.hideRead, isOn: isOn)
-        }
-    }
-
-    var body: some View {
-        Button("New Post", systemImage: "square.and.pencil") {
-            composeNewPost { openThread(.textStory(id: $0), from: $path) }
-        }
-        // A checkmark when on. The feed reacts to the shared filters, so it
-        // updates as the menu closes.
-        Section {
-            Toggle("Hide Read", systemImage: "eye.slash", isOn: hidesRead)
-        }
-        Section {
-            Button("Settings", systemImage: "gearshape") { sheet = .settings }
-            if isDebugModeEnabled, DebugMode.isAvailable {
-                Button("Debug", systemImage: "ladybug") { sheet = .debug }
-            }
-        }
-    }
 }
 
 /// A close button for a page shown as a sheet. Put it on the root of the

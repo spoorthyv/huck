@@ -40,8 +40,8 @@ struct StoryFeedView: View {
     /// Whether the tabs are pages swiped between, each its own list under a
     /// shared title and pills, or one list whose pills swap its stories.
     @AppStorage(FeedSettings.swipesBetweenTabsKey) private var swipesBetweenTabs = false
-    /// Whether the pills sit under the title or in a glass bar along the
-    /// bottom.
+    /// Whether the pills are at the top, under the title or, without one,
+    /// in their glass bar, or in the same bar along the bottom.
     @AppStorage(FeedTabsPosition.storageKey) private var tabsPosition: FeedTabsPosition = .top
 
     /// Whether the large title shows, switched off in Settings to give the
@@ -159,13 +159,13 @@ struct StoryFeedView: View {
                     onScroll: { noteScroll(to: $0, of: tab) },
                     hide: hide
                 ) {
-                    largeTitle(showsLargeTitle ? "Huck" : pillSelection.wrappedValue.title, for: tab)
+                    largeTitle(barEdge == nil ? "Huck" : pillSelection.wrappedValue.title, for: tab)
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                         .listRowSeparator(.hidden)
                         .id(FeedPage<EmptyView>.topRowID)
                     // The feeds, as Mail's category pills, scrolling with the
                     // list under the large title.
-                    if tabsPosition == .top, !pinsPills {
+                    if barEdge == nil {
                         pillBar
                             .listRowInsets(EdgeInsets())
                             .listRowSeparator(.hidden)
@@ -173,14 +173,13 @@ struct StoryFeedView: View {
                 }
             }
         }
-        // With no title, the pills stay put at the top in a glass bar, as
-        // they are along the bottom, and the stories scroll under it.
-        // 8pt in from each side, 2pt into the status bar's height (about 9pt
-        // below the Dynamic Island), and 11pt above the first story.
+        // In their glass bar, the pills stay put at the top or along the
+        // bottom, and the stories scroll under it. At the top, it's 2pt into
+        // the status bar's height (about 9pt below the Dynamic Island), and
+        // 11pt above the first story.
         .safeAreaBar(edge: .top, spacing: 0) {
-            if pinsPills {
-                glassPillBar(pinned: true)
-                    .padding(.horizontal, 8)
+            if barEdge == .top {
+                glassPillBar
                     .padding(.top, -2)
                     .padding(.bottom, 6)
             }
@@ -188,14 +187,16 @@ struct StoryFeedView: View {
         // Stories scrolling under the pinned tabs blur away progressively,
         // from the tabs' lower edge to the top of the screen. Without them,
         // the top bar is only its buttons, with no edge behind them.
-        .scrollEdgeEffectHidden(!pinsPills, for: .top)
+        .scrollEdgeEffectHidden(barEdge != .top, for: .top)
         .scrollEdgeEffectStyle(.soft, for: .top)
         // Inside the bottom bar's inset, so it floats above the bar.
         .statusBanner($banner)
-        // Or along the bottom, where the stories scroll beneath them.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if tabsPosition == .bottom {
-                bottomPillBar
+        // Along the bottom, it sits where the pages' tab bar does with the
+        // pills on top.
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            if barEdge == .bottom {
+                glassPillBar
+                    .lowersIntoHomeIndicator()
             }
         }
         // Cards sit on the grouped background, as the Save To sheet's rows do.
@@ -213,7 +214,7 @@ struct StoryFeedView: View {
         .navigationBarTitleDisplayMode(.inline)
         // With the tabs on top the bar has no buttons, so with no title
         // either, it goes, and the pills move up under the status bar.
-        .toolbarVisibility(tabsPosition == .top && !showsTitle ? .hidden : .automatic, for: .navigationBar)
+        .toolbarVisibility(barEdge == .top ? .hidden : .automatic, for: .navigationBar)
         // The bar is only its buttons: no title, even once the large one
         // has scrolled away.
         .toolbar {
@@ -225,12 +226,12 @@ struct StoryFeedView: View {
         }
     }
 
-    /// The tabs as pages side by side, swiped between. With the pills on
-    /// top, the title and pills are drawn once, over the pages, so they stay
-    /// put as the pages slide; each page leaves room for them at its top and
-    /// they scroll away with whichever page is showing. With the pills in
-    /// the bottom bar, each page has its own title, and the tabs' editor is
-    /// the last page.
+    /// The tabs as pages side by side, swiped between, and the tabs' editor
+    /// the last page. With the pills under the title, the title and pills
+    /// are drawn once, over the pages, so they stay put as the pages slide;
+    /// each page leaves room for them at its top and they scroll away with
+    /// whichever page is showing. With the pills in their glass bar, top or
+    /// bottom, the bar stays put and each page has its own title.
     private var pager: some View {
         ZStack(alignment: .top) {
             ScrollView(.horizontal) {
@@ -298,7 +299,7 @@ struct StoryFeedView: View {
             .scrollIndicators(.hidden)
             .ignoresSafeArea()
 
-            // With the tabs along the bottom, each page has its own title
+            // With the pills in their glass bar, each page has its own title
             // instead.
             if floatsHeader {
                 FloatingFeedHeader(
@@ -333,50 +334,42 @@ struct StoryFeedView: View {
         .padding(.bottom, 4)
     }
 
-    /// The same pills as a bar along the bottom of the screen, in a Liquid
-    /// Glass capsule the stories scroll under.
-    private var bottomPillBar: some View {
-        glassPillBar(pinned: false)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 4)
-    }
-
-    /// The pills in a Liquid Glass capsule the stories scroll under: along
-    /// the bottom, or `pinned` at the top with no title. Pinned, the glass is
-    /// their only fill: they sit side by side as bare symbols, and in dark
-    /// mode the glass is tinted toward black to match the tab bar below it.
-    /// Pills scrolled past its ends are clipped to its rounded sides.
-    private func glassPillBar(pinned: Bool) -> some View {
-        let inset: CGFloat = pinned ? 6 : 8
-        return PillTabBar(
+    /// The pills in a Liquid Glass capsule the stories scroll under, the same
+    /// bar at the top or along the bottom, 8pt in from each side of the
+    /// screen. The glass is their only fill: they sit side by side as bare
+    /// symbols, and in dark mode the glass is tinted toward black to match
+    /// the pages' tab bar. Pills scrolled past its ends are clipped to its
+    /// rounded sides.
+    private var glassPillBar: some View {
+        PillTabBar(
             tabs: pills,
             selection: pillSelection,
-            insets: EdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset),
-            spacing: pinned ? 0 : 8,
+            insets: EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6),
+            spacing: 0,
             isEditSelected: showsEditPage && isOnEditPage,
-            showsUnselectedFill: !pinned
+            showsUnselectedFill: false
         ) {
             editTabs()
         }
         .clipShape(.capsule)
-        .glassEffect(pinned && colorScheme == .dark ? .regular.tint(.black.opacity(0.4)) : .regular, in: .capsule)
+        .glassEffect(colorScheme == .dark ? .regular.tint(.black.opacity(0.4)) : .regular, in: .capsule)
+        .padding(.horizontal, 8)
     }
 
-    /// Whether the feed's large title is "Huck", one title over all the
-    /// pages with the pills under it. With the pills in the bottom bar,
-    /// each page's title names its tab instead, and the top bar is only
-    /// its buttons.
-    private var showsLargeTitle: Bool { tabsPosition == .top }
-
-    /// Whether the pills stay pinned at the top while the stories scroll
-    /// under them: with them on top and the title hidden, there's nothing
-    /// above them to scroll away with.
-    private var pinsPills: Bool { tabsPosition == .top && !showsTitle }
+    /// Where the pills' glass bar is, if they're in one: along the bottom,
+    /// or at the top when there's no title over them to scroll away with.
+    /// `nil` when they sit under the title, as its last row.
+    private var barEdge: VerticalEdge? {
+        switch tabsPosition {
+        case .bottom: .bottom
+        case .top: showsTitle ? nil : .top
+        }
+    }
 
     /// Whether the pager's title and pills float over its pages, scrolling
-    /// away with whichever is showing. Pinned pills sit above the pages
-    /// instead.
-    private var floatsHeader: Bool { showsLargeTitle && !pinsPills }
+    /// away with whichever is showing. In their glass bar, the pills stay
+    /// put instead, and each page has its own title.
+    private var floatsHeader: Bool { barEdge == nil }
 
     /// The large title, which scrolls with the feed and sits a little below
     /// the bar. Under it, when filters are narrowing the feed, it says how,
