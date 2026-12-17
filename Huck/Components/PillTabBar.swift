@@ -37,7 +37,9 @@ struct PillTabBar<Tab: PillTab>: View {
     /// tabs' editor is the page showing.
     var isEditSelected = false
     /// Whether pills that aren't selected sit on a fill of their own, or
-    /// only show their symbols, as on a glass bar that is the fill.
+    /// only show their symbols, as on a glass bar that is the fill. On the
+    /// glass, their symbols take the primary label color, as the tab bar's
+    /// unselected items do.
     var showsUnselectedFill = true
     /// Adds a last pill, three sliders, that runs this to edit the tabs.
     var onEdit: (() -> Void)?
@@ -67,7 +69,7 @@ struct PillTabBar<Tab: PillTab>: View {
 
     var body: some View {
         let unselectedPillFill = showsUnselectedFill ? theme.pillFill : .clear
-        let unselectedSymbol = theme.pillSymbol
+        let unselectedSymbol = showsUnselectedFill ? theme.pillSymbol : Color.primary
         ScrollView(.horizontal) {
             HStack(spacing: spacing) {
                 ForEach(Array(tabs.enumerated()), id: \.element) { position, tab in
