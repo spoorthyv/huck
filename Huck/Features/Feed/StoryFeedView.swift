@@ -19,7 +19,6 @@ struct StoryFeedView: View {
 
     /// The reader's order of the pills, and those taken off the bar.
     @AppStorage(FeedTabLayout.storageKey) private var tabLayout = FeedTabLayout()
-    @State private var isEditingTabs = false
     /// Whether the pager shows the tabs' editor, its last page, rather than
     /// a tab.
     @State private var isOnEditPage = false
@@ -99,14 +98,10 @@ struct StoryFeedView: View {
         }
     }
 
-    /// Whether the tabs' editor is the pager's last page, swiped or tapped
-    /// to, rather than a sheet: whenever the tabs are pages.
-    private var showsEditPage: Bool { swipesBetweenTabs }
-
     /// The page shown, as the pager reads and sets it.
     private var pagePosition: Binding<PagerPage?> {
         Binding {
-            pagerTarget ?? (showsEditPage && isOnEditPage ? .editTabs : .tab(tab))
+            pagerTarget ?? (isOnEditPage ? .editTabs : .tab(tab))
         } set: { page in
             // Held to a tapped pill's page until the pager comes to rest.
             if let target = pagerTarget, page != target { return }
@@ -126,28 +121,38 @@ struct StoryFeedView: View {
     /// the pager leaves the editor for the new collection's page.
     private var editorSelection: Binding<FeedTab> {
         Binding { selection } set: { tab in
-            if tab != selection { pagerTarget = .tab(tab) }
-            withAnimation {
+            if swipesBetweenTabs, tab != selection { pagerTarget = .tab(tab) }
+            withAnimation(swipesBetweenTabs ? .default : nil) {
                 selection = tab
                 isOnEditPage = false
             }
         }
     }
 
-    /// Opens the tabs' editor: slides to its page, or raises its sheet.
+    /// Opens the tabs' editor: slides to its page, or a single list swaps
+    /// to it at once.
     private func editTabs() {
-        if showsEditPage {
-            if !isOnEditPage { pagerTarget = .editTabs }
-            withAnimation { isOnEditPage = true }
-        } else {
-            isEditingTabs = true
-        }
+        if swipesBetweenTabs, !isOnEditPage { pagerTarget = .editTabs }
+        withAnimation(swipesBetweenTabs ? .default : nil) { isOnEditPage = true }
     }
 
     var body: some View {
         Group {
             if swipesBetweenTabs {
                 pager
+            } else if isOnEditPage {
+                // In place of the stories, with the title and pills as its
+                // first rows when they scroll with the list.
+                FeedTabsEditor(selection: editorSelection, showsTitle: showsTitle && barEdge != nil) {
+                    if barEdge == nil {
+                        largeTitle("Huck", for: tab)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                            .listRowSeparator(.hidden)
+                        pillBar
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                    }
+                }
             } else {
                 // One list, its title and pills its first rows, so they
                 // scroll with the stories.
@@ -205,9 +210,6 @@ struct StoryFeedView: View {
         .onAppear { markTabReselectStop(depth: path.count) }
         // Coming back to a feed between threads is the natural pause to ask.
         .requestsReviewWhenDue()
-        .sheet(isPresented: $isEditingTabs) {
-            FeedTabsEditor(selection: $selection)
-        }
         // Names the screen for the back button and VoiceOver; the large title
         // is the list's first row, so it can sit lower than the system's.
         .navigationTitle("Huck")
@@ -278,23 +280,20 @@ struct StoryFeedView: View {
                         .containerRelativeFrame([.horizontal, .vertical])
                         .id(PagerPage.tab(pill.tab))
                     }
-                    if showsEditPage {
-                        // Under a floating title and pills, it starts below
-                        // them, and they move with its scroll as they do with
-                        // the feed's pages. The title they carry is the
-                        // feed's, so the page drops its own.
-                        FeedTabsEditor(
-                            selection: editorSelection,
-                            isPage: true,
-                            showsTitle: showsTitle && !floatsHeader,
-                            topInset: floatsHeader ? headerHeight : 0,
-                            onScroll: { scrollOffsets.editor = $0 }
-                        )
-                        .safeAreaPadding(.top, barInsets.top)
-                        .safeAreaPadding(.bottom, barInsets.bottom)
-                        .containerRelativeFrame([.horizontal, .vertical])
-                        .id(PagerPage.editTabs)
-                    }
+                    // Under a floating title and pills, it starts below
+                    // them, and they move with its scroll as they do with
+                    // the feed's pages. The title they carry is the feed's,
+                    // so the page drops its own.
+                    FeedTabsEditor(
+                        selection: editorSelection,
+                        showsTitle: showsTitle && !floatsHeader,
+                        topInset: floatsHeader ? headerHeight : 0,
+                        onScroll: { scrollOffsets.editor = $0 }
+                    )
+                    .safeAreaPadding(.top, barInsets.top)
+                    .safeAreaPadding(.bottom, barInsets.bottom)
+                    .containerRelativeFrame([.horizontal, .vertical])
+                    .id(PagerPage.editTabs)
                 }
                 .scrollTargetLayout()
             }
@@ -313,7 +312,7 @@ struct StoryFeedView: View {
             if floatsHeader {
                 FloatingFeedHeader(
                     offsets: scrollOffsets,
-                    page: showsEditPage && isOnEditPage ? .editTabs : .tab(tab),
+                    page: isOnEditPage ? .editTabs : .tab(tab),
                     topInset: barInsets.top
                 ) {
                     VStack(spacing: 0) {
@@ -337,7 +336,7 @@ struct StoryFeedView: View {
     }
 
     private var pillBar: some View {
-        PillTabBar(tabs: pills, selection: pillSelection, isEditSelected: showsEditPage && isOnEditPage) {
+        PillTabBar(tabs: pills, selection: pillSelection, isEditSelected: isOnEditPage) {
             editTabs()
         }
         .padding(.bottom, 4)
@@ -355,7 +354,7 @@ struct StoryFeedView: View {
             selection: pillSelection,
             insets: EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6),
             spacing: 0,
-            isEditSelected: showsEditPage && isOnEditPage,
+            isEditSelected: isOnEditPage,
             showsUnselectedFill: false
         ) {
             editTabs()

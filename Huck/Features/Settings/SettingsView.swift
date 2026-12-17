@@ -76,6 +76,7 @@ struct SettingsView: View {
     @AppStorage(PostingMode.simulatesFailureKey) private var simulatesPostingFailure = false
 
     @State private var isConfirmingClearHistory = false
+    @State private var isEditingTabs = false
 
     /// Settings' own stack. Hidden Stories lists real story cells, so it's a
     /// story stack too: tapping one opens it here, in the sheet.
@@ -125,12 +126,6 @@ struct SettingsView: View {
                             color: .indigo,
                             selection: $feedTabsPosition
                         )
-                        SettingsMenuPicker(
-                            title: "Tab Size",
-                            systemImage: "capsule",
-                            color: .teal,
-                            selection: $pillTabSize
-                        )
                         Toggle(isOn: $showsFeedTitle) {
                             Label {
                                 Text("Feed Title")
@@ -153,6 +148,20 @@ struct SettingsView: View {
                             } icon: {
                                 SettingsIcon(systemImage: "eye.slash", color: .indigo)
                             }
+                        }
+                        SettingsMenuPicker(
+                            title: "Tab Size",
+                            systemImage: "capsule",
+                            color: .teal,
+                            selection: $pillTabSize
+                        )
+                        // The same editor as the feed's Edit Tabs page.
+                        SettingsRow(
+                            title: "Edit Tabs",
+                            systemImage: "slider.horizontal.3",
+                            iconColor: .orange
+                        ) {
+                            isEditingTabs = true
                         }
                     } header: {
                         Text("Feed Layout")
@@ -333,6 +342,9 @@ struct SettingsView: View {
             .themedSwitches()
             .navigationTitle("Settings")
             .closesSheet()
+            .sheet(isPresented: $isEditingTabs) {
+                FeedTabsEditor(isSheet: true)
+            }
             .alert("Clear Viewing History?", isPresented: $isConfirmingClearHistory) {
                 Button("Clear", role: .destructive) {
                     recentlyViewedStore.clearHistory()
@@ -556,6 +568,9 @@ private struct SettingsRow: View {
             } icon: {
                 SettingsIcon(systemImage: systemImage, color: iconColor)
             }
+            // The whole row takes the tap, not only its label.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
     }

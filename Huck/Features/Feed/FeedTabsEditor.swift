@@ -12,19 +12,26 @@ import SwiftUI
 /// Taking a tab off the bar only hides it, a collection's stories included;
 /// it waits under More Tabs to be added back. Deleting a collection is its
 /// own button, and asks first.
-struct FeedTabsEditor: View {
-    /// The tab on screen, which a new collection takes over.
-    @Binding var selection: FeedTab
-    /// Whether it's a page of the feed's pager rather than a sheet: no Done
-    /// button, and its title a large one at the top of its list, as the
-    /// feed's pages have.
-    var isPage = false
-    /// Whether a page shows its own large title.
+///
+/// It's a page of the feed, in place of the stories, with its title a large
+/// one at the top of its list as the feed's pages have. From Settings, it's
+/// a sheet of its own instead.
+struct FeedTabsEditor<Header: View>: View {
+    /// The feed's tab on screen, which a new collection takes over; none
+    /// from Settings, away from the feed.
+    var selection: Binding<FeedTab>?
+    /// Whether it's a sheet, with its title in its bar and a Done button,
+    /// rather than a page of the feed.
+    var isSheet = false
+    /// Whether the page shows its own large title.
     var showsTitle = true
-    /// Room left at a page's top, for a title and pills floating over it.
+    /// Room left at the page's top, for a title and pills floating over it.
     var topInset: CGFloat = 0
-    /// Reports how far a page has scrolled from its top.
+    /// Reports how far the page has scrolled from its top.
     var onScroll: ((CGFloat) -> Void)?
+    /// Rows above the editor's own, scrolling with it: the feed's title and
+    /// pills, when they're rows of the feed's list rather than floating.
+    @ViewBuilder var header: () -> Header
 
     @AppStorage(FeedTabLayout.storageKey) private var layout = FeedTabLayout()
     @Environment(CollectionsStore.self) private var collectionsStore
@@ -40,9 +47,7 @@ struct FeedTabsEditor: View {
     }
 
     var body: some View {
-        if isPage {
-            editor
-        } else {
+        if isSheet {
             NavigationStack {
                 editor
                     .navigationTitle("Edit Tabs")
@@ -53,13 +58,23 @@ struct FeedTabsEditor: View {
                         }
                     }
             }
+        } else {
+            editor
         }
     }
 
     private var editor: some View {
         let arrangement = arrangement
         return List {
-            if isPage, showsTitle {
+            if Header.self != EmptyView.self {
+                Section {
+                    header()
+                        .listRowBackground(Color.clear)
+                }
+                .listSectionMargins(.horizontal, 0)
+                .listSectionSpacing(0)
+            }
+            if showsTitle, !isSheet {
                 Section {
                     Text("Edit Tabs")
                         .pageTitleFont()
@@ -107,8 +122,8 @@ struct FeedTabsEditor: View {
             }
             .themedRowBackground()
         }
-        // As a page, its title sits where the feed pages' titles do.
-        .contentMargins(.top, isPage ? topInset : nil, for: .scrollContent)
+        // Its title sits where the feed pages' titles do.
+        .contentMargins(.top, topInset, for: .scrollContent)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.y + geometry.contentInsets.top
         } action: { _, offset in
@@ -123,7 +138,7 @@ struct FeedTabsEditor: View {
             Button("Cancel", role: .cancel) { newCollectionName = "" }
             Button("Create") {
                 if let collection = collectionsStore.createCollection(named: newCollectionName) {
-                    selection = .collection(collection.id)
+                    selection?.wrappedValue = .collection(collection.id)
                 }
                 newCollectionName = ""
             }
@@ -193,5 +208,19 @@ struct FeedTabsEditor: View {
             shown: arrangement.shown.map(\.tab) + [tab],
             hidden: arrangement.hidden.map(\.tab).filter { $0 != tab }
         )
+    }
+}
+
+extension FeedTabsEditor where Header == EmptyView {
+    init(
+        selection: Binding<FeedTab>? = nil,
+        isSheet: Bool = false,
+        showsTitle: Bool = true,
+        topInset: CGFloat = 0,
+        onScroll: ((CGFloat) -> Void)? = nil
+    ) {
+        self.init(selection: selection, isSheet: isSheet, showsTitle: showsTitle, topInset: topInset, onScroll: onScroll) {
+            EmptyView()
+        }
     }
 }
