@@ -86,9 +86,14 @@ final class CollectionsStore {
     }
 
     /// Whether a collection already contains a story — drives the checkmarks in
-    /// the "Add to Collection" picker.
+    /// the save sheet.
     func collection(_ collectionID: StoryCollection.ID, contains storyID: Int) -> Bool {
         collections.first { $0.id == collectionID }?.storyIDs.contains(storyID) ?? false
+    }
+
+    /// Whether any collection contains a story, for filling its bookmark.
+    func containsStory(_ storyID: Int) -> Bool {
+        collections.contains { $0.storyIDs.contains(storyID) }
     }
 
     /// Deletes a collection entirely — here and, through iCloud, on the user's

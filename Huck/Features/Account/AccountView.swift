@@ -24,7 +24,8 @@ struct AccountView: View {
         // actions that work without an account, and offers its own login sheet.
         // Side by side when there's room: the profile on the left, the thread of
         // a post or comment opened from it on the right.
-        ThreadSplitNavigation(restorationID: "account", path: $path) {
+        // Not restored: opened as a sheet, it starts at the profile each time.
+        ThreadSplitNavigation(restorationID: nil, path: $path) {
             UserView(
                 username: session.username,
                 path: $path,
@@ -33,11 +34,18 @@ struct AccountView: View {
             .navigationDestination(for: ItemNavigation.self) { navigation in
                 StoryDetailsView(from: navigation, path: $path)
             }
+            // New Post at the top right, beside the overflow button.
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NewPostButton(path: $path)
+                }
+            }
             // Present signed in or out, so the overflow button never
             // shifts position underneath a tap.
             .toolbarOverflowMenu {
                 accountMenu
             }
+            .closesSheet()
         }
         .sheet(isPresented: $showingLogin) {
             LoginView()
@@ -91,4 +99,20 @@ struct AccountView: View {
 
 #Preview {
     // AccountView(authenticatedUser: "jasbury")
+}
+
+/// Starts a new post, which opens on the account's page once it's
+/// submitted. Its own view so it reads `composeNewPost` from inside the
+/// navigation stack, where `storyActionsEnabled()` supplies it.
+private struct NewPostButton: View {
+    @Binding var path: NavigationPath
+    @Environment(\.composeNewPost) private var composeNewPost
+    @Environment(\.openThread) private var openThread
+
+    var body: some View {
+        Button("New Post", systemImage: "square.and.pencil") {
+            composeNewPost { openThread(.textStory(id: $0), from: $path) }
+        }
+        .accessibilityIdentifier("New Post")
+    }
 }

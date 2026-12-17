@@ -72,12 +72,19 @@ private struct SafariPresenter: UIViewControllerRepresentable {
 /// An action that opens a URL in the app's in-app Safari browser. Injected into
 /// the environment by `.inAppBrowser()` and called from anywhere below it, so
 /// link-tap sites don't need to know how the browser is presented.
-struct OpenInAppBrowserAction {
+struct OpenInAppBrowserAction: Equatable {
     fileprivate let handler: (URL) -> Void
 
     func callAsFunction(_ url: URL) {
         handler(url)
     }
+
+    /// Always equal. Each is set from one place, from a body that runs again
+    /// whenever its view does, and its handler only writes state and bindings,
+    /// so any copy does what the latest would. Without this, every new copy
+    /// would count as a change to the environment, and every view reading it,
+    /// such as each story row, would run again.
+    static func == (_: Self, _: Self) -> Bool { true }
 }
 
 extension EnvironmentValues {

@@ -12,8 +12,8 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
-    func testLaunchShowsTheTabBar() {
+    func testLaunchShowsTheFeed() {
         let app = XCUIApplication.launchedWithFixtures()
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.toolbarButton("Search").waitForExistence(timeout: 10))
     }
 }

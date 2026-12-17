@@ -25,7 +25,7 @@ final class ProfileScrollTests: XCTestCase {
     @MainActor
     func testHoldingAtThePinPointDoesNotFreeze() {
         let app = XCUIApplication.launchedWithFixtures()
-        app.tabBars.buttons["Account"].tap()
+        app.toolbarButton("Account").tap()
 
         // The signed-out page offers only Recently Viewed; a profile, Posts.
         let recentlyViewed = app.pillTab("Recently viewed")
@@ -46,10 +46,11 @@ final class ProfileScrollTests: XCTestCase {
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1)
         }
 
-        // A frozen main thread can't switch tabs.
-        app.tabBars.buttons["Feed"].tap()
+        // A frozen main thread can't close the page. Closed, the feed's tab
+        // is selected again: the page stays built, hidden, with its bar.
+        app.closeSheet()
         XCTAssertTrue(
-            app.tabBars.buttons["Feed"].wait(for: \.isSelected, toEqual: true, timeout: 5),
+            app.buttons["News Feed"].wait(for: \.isSelected, toEqual: true, timeout: 5),
             "The app stopped responding after holding a scroll at the tab bar's pin point."
         )
     }
@@ -102,12 +103,20 @@ final class ProfileScrollTests: XCTestCase {
         let barBottom = pill.frame.maxY
         let screenBottom = app.windows.firstMatch.frame.maxY
         // Rows expose their text as buttons or static text, depending on
-        // whether they're tappable.
-        let texts = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label MATCHES %@", "(?s).{20,}"))
-            .allElementsBoundByIndex
-            .filter { $0.frame.minY > barBottom + 8 && $0.frame.maxY < screenBottom }
-            .sorted { $0.frame.minY < $1.frame.minY }
+        // whether they're tappable. Read from one snapshot of the screen, so
+        // a row that loads or leaves meanwhile can't pull an element out
+        // from under the search.
+        var texts: [XCUIElementSnapshot] = []
+        func collect(_ element: XCUIElementSnapshot) {
+            if element.label.count >= 20,
+               element.frame.minY > barBottom + 8,
+               element.frame.maxY < screenBottom {
+                texts.append(element)
+            }
+            element.children.forEach(collect)
+        }
+        try collect(app.snapshot())
+        texts.sort { $0.frame.minY < $1.frame.minY }
         let first = try XCTUnwrap(texts.first, "No rows below the tab bar.")
         return Row(label: first.label, minY: first.frame.minY)
     }

@@ -29,7 +29,7 @@ CODE_SIGN_STYLE = Automatic
 
 // MARK: - Platform
 
-IPHONEOS_DEPLOYMENT_TARGET = 27.1
+IPHONEOS_DEPLOYMENT_TARGET = 27.0
 // iPhone only for now (1). Add iPad back with 1,2 — along with its
 // orientations, INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad, in
 // App.xcconfig.

@@ -24,42 +24,44 @@ struct StoryCellView: View {
     /// Thumbnail Position and Thumbnail Size settings.
     @Environment(\.thumbnailPosition) private var thumbnailPosition
     @Environment(\.thumbnailSize) private var thumbnailSize
+    /// Lines or cards, from the Story Style setting; set only by the feed.
+    @Environment(\.storyStyle) private var storyStyle
+    /// What the title opens, from the Title Opens setting; the thumbnail
+    /// opens the other.
+    @Environment(\.titleTapAction) private var titleTapAction
     private var showsThumbnail: Bool { thumbnailSize.side != nil }
 
-    /// Shared interaction state (drives the upvote arrow's color) and the upvote
-    /// action (handles the login gate and the vote toggle).
-    @Environment(InteractionStore.self) private var interactionStore
-    @Environment(\.upvote) private var upvote
-    @Environment(\.favorite) private var favorite
+    /// Whether this row draws a thumbnail: not when thumbnails are hidden, nor
+    /// for a text post — an Ask HN, say — which links nowhere and so has no
+    /// image, letting its title take the row's full width instead.
+    private var showsRowThumbnail: Bool { showsThumbnail && storyData.storyType != .text }
 
     /// Per-user recently-viewed record: read to grey a seen title, written when
     /// the story is opened.
     @Environment(RecentlyViewedStore.self) private var recentlyViewedStore
 
-    /// Whether to show the link's domain after the title; set in Settings.
-    @AppStorage(FeedSettings.displayStoryDomainKey) private var displayStoryDomain = true
-
     private var storyId: Int { storyData.id }
-
-    private var isUpvoted: Bool { interactionStore.interaction(for: storyId).isUpvoted }
-    private var isFavorited: Bool { interactionStore.interaction(for: storyId).isFavorited }
 
     /// Whether the current user has already opened this story — its title is greyed.
     private var isViewed: Bool { recentlyViewedStore.hasViewed(storyId) }
 
-    /// The fetched score plus any optimistic vote adjustment from the shared store,
-    /// so this row stays in sync with the story's other views.
-    private var displayedScore: Int { storyData.score + interactionStore.scoreDelta(for: storyId) }
-
-    /// The gaps around the byline at the reader's text size: a little tighter
-    /// below it, so it reads as part of the action row rather than the title.
-    @ScaledMetric(relativeTo: .body) private var titleSpacing: CGFloat = 12
-    @ScaledMetric(relativeTo: .body) private var actionsSpacing: CGFloat = 8
+    /// The gaps in the row at the reader's text size: between the source line
+    /// and the title, and between the title block and the action row.
+    @ScaledMetric(relativeTo: .body) private var titleSpacing: CGFloat = 5
+    @ScaledMetric(relativeTo: .body) private var actionsSpacing: CGFloat = 12
 
     /// The margins around a story row, set here rather than by each list so
-    /// the row's tap highlight can reach exactly to its edges. Lists take them
+    /// every list spaces its rows alike. Lists take them
     /// as row insets; `StoryList`, a stack, pads its rows by them.
-    static let rowInsets = EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
+    static let rowInsets = EdgeInsets(top: 14, leading: 16, bottom: 12, trailing: 16)
+
+    /// In the card style, the margins from a card's edge to the story inside,
+    /// and the card's corner radius.
+    static let cardContentInsets = EdgeInsets(top: 16, leading: 16, bottom: 14, trailing: 16)
+    static let cardCornerRadius: CGFloat = 23
+    /// The row insets around a card: 12 points in from the screen's sides,
+    /// with half the 8-point gap between cards above and below.
+    static let cardRowInsets = EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)
 
     init(model: StoryModel, path: Binding<NavigationPath>) {
         storyData = model
@@ -78,163 +80,65 @@ struct StoryCellView: View {
                 storyRow
             }
         }
+        .storyCard(isCard: storyStyle == .cards)
         // Keyed on whether thumbnails show, so turning them back on loads the
         // ones skipped while they were hidden.
-        .listRowInsets(Self.rowInsets)
         .task(id: showsThumbnail) {
             await storyData.fetchData(using: api, loadsThumbnail: showsThumbnail)
         }
     }
 
+    /// The source line and title beside the thumbnail, with the action row
+    /// across the full width underneath: points and comments together on the
+    /// leading side, share and favorite on the trailing.
     private var storyRow: some View {
-        HStack {
-            if showsThumbnail, thumbnailPosition == .left {
-                thumbnailButton
-                    // More room than the stack's spacing alone, so the image
-                    // doesn't crowd the title beside it.
-                    .padding(.trailing, 8)
-            }
-            VStack(alignment: .leading, spacing: titleSpacing) {
-                Group {
-                    switch storyData.storyType {
-                    case .unknown:
-                        titleText
-                    case .link, .text:
-                        Button(action: openStory) {
-                            titleText
-                        }
-                        .buttonStyle(.plain)
-                    }
+        VStack(alignment: .leading, spacing: actionsSpacing) {
+            HStack(alignment: .top, spacing: 14) {
+                if showsRowThumbnail, thumbnailPosition == .left {
+                    thumbnailButton
                 }
-                VStack(alignment: .leading, spacing: actionsSpacing) {
-                    StoryByline(author: storyData.by, timestamp: storyData.timestamp) {
+                VStack(alignment: .leading, spacing: titleSpacing) {
+                    StorySourceLine(story: storyData) {
                         path.append(ItemNavigation.userProfile(user: storyData.by))
                     }
-                    .font(.subheadline)
-
-                    // Counts are abbreviated ("1.9K") and each label is held to
-                    // one line, so a narrow column — the feed beside a thread on
-                    // an iPhone Duo — can't break a number across lines.
-                    HStack {
-                        // Button to upvote the post. The arrow turns orange once
-                        // upvoted; the action handles login and the toggle.
-                        Button(action: {
-                            upvote(storyData)
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.up")
-                                    .fontWeight(isUpvoted ? .bold : .regular)
-                                    .foregroundColor(isUpvoted ? .orange : .gray)
-                                    // Bounces as the vote lands — not on the tap
-                                    // itself, which may only ask for a login.
-                                    .symbolEffect(.bounce.up, value: isUpvoted)
-                                Text(displayedScore, format: .compactCount)
-                                    .font(.footnote)
-                                    .foregroundStyle(isUpvoted ? .orange : .gray)
-                                    .fixedSize()
+                    Group {
+                        switch storyData.storyType {
+                        case .unknown:
+                            titleText
+                        case .link, .text:
+                            Button { open(titleTapAction) } label: {
+                                titleText
                             }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isUpvoted ? Text("Remove Upvote") : Text("Upvote"))
-                        // A plain number: grammar agreement (`inflect:`) costs too
-                        // much to redo for every row on every redraw.
-                        .accessibilityValue(Text(displayedScore, format: .number))
-
-                        // Button to view the comments
-                        Button(action: {
-                            openThread(.textStory(id: storyId), from: $path)
-                        }) {
-                            HStack {
-                                Image(systemName: "bubble")
-                                    .foregroundColor(.gray)
-                                Text(storyData.commentCount, format: .compactCount)
-                                    .font(.footnote)
-                                    .foregroundStyle(.gray)
-                                    .fixedSize()
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Comments"))
-                        .accessibilityValue(Text(storyData.commentCount, format: .number))
-                        .accessibilityIdentifier("story.comments")
-
-                        // Share the post's Hacker News page via the share sheet.
-                        ShareLink(item: storyData.hackerNewsURL) {
-                            Image(systemName: "paperplane")
-                                .foregroundColor(.gray)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Share"))
-
-                        // Favorite the post. The heart fills red once favorited;
-                        // the action handles login and the toggle.
-                        Button(action: {
-                            favorite(storyData)
-                        }) {
-                            Image(systemName: isFavorited ? "heart.fill" : "heart")
-                                .foregroundColor(isFavorited ? .red : .gray)
-                                // Fills in place and bounces as the favorite lands.
-                                .contentTransition(.symbolEffect(.replace))
-                                .symbolEffect(.bounce, value: isFavorited)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isFavorited ? Text("Unfavorite") : Text("Favorite"))
                     }
-                    // A near-miss between two of the buttons does nothing,
-                    // rather than falling through to the row and opening the
-                    // comments. Only as wide as the buttons, so the space to
-                    // their right still opens them.
-                    .contentShape(.rect)
-                    .onTapGesture {}
+                    // Wraps to as many lines as it needs rather than
+                    // truncating to fit the thumbnail's height.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if showsRowThumbnail, thumbnailPosition == .right {
+                    thumbnailButton
                 }
             }
-            Spacer()
-            if showsThumbnail, thumbnailPosition == .right {
-                thumbnailButton
-            }
-        }
-        // A tap anywhere in the row that isn't one of its buttons — the space
-        // around the text, beside the thumbnail, past the actions — opens the
-        // comments, with the row highlighting while pressed. It sits behind
-        // the content, so the buttons in front keep their own taps, and
-        // reaches out over the row's insets to its edges. Hidden from
-        // VoiceOver, which already has the Comments button.
-        .background {
-            Button {
+            StoryActionRow(story: storyData) {
                 openThread(.textStory(id: storyId), from: $path)
-            } label: {
-                Color.clear
             }
-            .buttonStyle(RowHighlightButtonStyle())
-            .padding(EdgeInsets(
-                top: -Self.rowInsets.top,
-                leading: -Self.rowInsets.leading,
-                bottom: -Self.rowInsets.bottom,
-                trailing: -Self.rowInsets.trailing
-            ))
-            .accessibilityHidden(true)
         }
+        // The space around the title, thumbnail and actions takes no tap;
+        // the row's long press and swipes are the feed's.
     }
 
-    /// The title with the link's domain appended in smaller, secondary text when
-    /// the setting is on. Built as a single `Text` so the domain flows right after
-    /// the title and wraps onto the next line when it doesn't fit.
+    /// The title, greyed once the story's been opened.
     private var titleText: Text {
-        let title = Text(storyData.title)
+        Text(storyData.title)
+            .font(.headline)
             .foregroundStyle(isViewed ? Color.secondary : Color.primary)
-
-        guard displayStoryDomain, let domain = storyData.displayDomain else {
-            return title
-        }
-
-        let domainText = Text("(\(domain))")
-            .font(.footnote)
-            .foregroundStyle(Color.secondary)
-        return Text("\(title)  \(domainText)")
     }
 
-    /// The thumbnail, navigating to the story just like the title does.
-    /// Nothing when thumbnails are hidden.
+    /// The thumbnail, opening whichever of the link and the post the title
+    /// doesn't. Nothing when thumbnails are hidden.
     @ViewBuilder
     private var thumbnailButton: some View {
         if let side = thumbnailSize.side {
@@ -242,7 +146,7 @@ struct StoryCellView: View {
             case .unknown:
                 thumbnail(side: side)
             case .link, .text:
-                Button(action: openStory) {
+                Button { open(titleTapAction.other) } label: {
                     thumbnail(side: side)
                 }
                 .buttonStyle(.plain)
@@ -252,36 +156,29 @@ struct StoryCellView: View {
 
     /// The image thumbnail (or its placeholder while loading / for text posts).
     private func thumbnail(side: CGFloat) -> some View {
-        StoryThumbnailView(status: storyData.thumbnailStatus, size: side)
+        StoryThumbnailView(
+            status: storyData.thumbnailStatus,
+            size: side,
+            height: (side * ThumbnailSize.heightRatio).rounded(),
+            cornerRadius: side * 14 / 100
+        )
     }
 
-    /// Navigates to the story: the linked page opens in the in-app Safari
-    /// browser, a text post pushes the comments view. Shared by the title and
-    /// the thumbnail. Either counts as viewing the story, so it's recorded here;
-    /// opening the comments separately is recorded by `StoryTextView`.
-    private func openStory() {
-        switch storyData.storyType {
-        case .link:
+    /// Opens the linked page in the in-app browser, which counts as viewing
+    /// the story, or the post's comments, recorded as viewed by
+    /// `StoryTextView`. A text post links nowhere, so both open its comments.
+    private func open(_ action: TitleTapAction) {
+        switch (action, storyData.storyType) {
+        case (_, .unknown):
+            break
+        case (.link, .link):
             if let url = storyData.url {
                 recentlyViewedStore.recordView(storyId)
                 openInAppBrowser(url)
             }
-        case .text:
-            recentlyViewedStore.recordView(storyId)
+        case (.post, _), (_, .text):
             openThread(.textStory(id: storyId), from: $path)
-        case .unknown:
-            break
         }
-    }
-}
-
-/// Draws a story row's pressed state the way a system list row highlights
-/// when tapped.
-private struct RowHighlightButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .contentShape(.rect)
-            .background(configuration.isPressed ? Color(.systemGray4) : .clear)
     }
 }
 
@@ -332,5 +229,28 @@ private struct FailedStoryRow: View {
             .accessibilityLabel(Text("Try Again"))
         }
         .padding(.vertical, 8)
+    }
+}
+
+private extension View {
+    /// Lays a story row out as a list row divided by lines, or, in the card
+    /// style, as a rounded card in the grouped row color, the Save To sheet's,
+    /// inset from the screen's sides. The card is the row's content rather
+    /// than its background, so it slides with a swipe, and it clips the row's
+    /// tap highlight to its corners.
+    @ViewBuilder
+    func storyCard(isCard: Bool) -> some View {
+        if isCard {
+            let shape = RoundedRectangle(cornerRadius: StoryCellView.cardCornerRadius, style: .continuous)
+            padding(StoryCellView.cardContentInsets)
+                .background(shape.fill(.themeGroupedRowBackground))
+                .clipShape(shape)
+                .contentShape(.contextMenuPreview, shape)
+                .listRowInsets(StoryCellView.cardRowInsets)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+        } else {
+            listRowInsets(StoryCellView.rowInsets)
+        }
     }
 }

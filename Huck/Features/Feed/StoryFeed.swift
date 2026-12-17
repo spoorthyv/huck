@@ -193,15 +193,33 @@ final class StoryFeed {
         return titlesByID[story.id]?.localizedStandardContains(searchText) ?? false
     }
 
+    /// Gathers the loaded stories' titles before anything is typed, so a
+    /// search's first keystroke can match at once.
+    func prepareSearch(using api: any HackerNewsService) async {
+        await loadTitles(using: api)
+    }
+
     /// Fetches the titles a search needs that haven't been gathered yet. Only
     /// while searching, so a feed that's never searched costs nothing extra.
     private func loadMissingTitles(using api: any HackerNewsService) async {
         guard isSearching else { return }
+        await loadTitles(using: api)
+    }
+
+    /// How many titles to fetch before showing what they match. A feed like
+    /// Top Stories is one page of some 500 stories, and waiting for all of
+    /// them leaves a search blank for seconds.
+    private static let titleBatchSize = 60
+
+    private func loadTitles(using api: any HackerNewsService) async {
         let missing = stories.map(\.id).filter { titlesByID[$0] == nil }
         guard !missing.isEmpty else { return }
         titleLoadsInFlight += 1
         defer { titleLoadsInFlight -= 1 }
-        await titlesByID.merge(api.storyTitles(ids: missing)) { _, new in new }
+        for start in stride(from: 0, to: missing.count, by: Self.titleBatchSize) {
+            let batch = Array(missing[start..<min(start + Self.titleBatchSize, missing.count)])
+            await titlesByID.merge(api.storyTitles(ids: batch)) { _, new in new }
+        }
     }
 
     /// Sets the filters `visibleStories` applies, with a fresh snapshot of what

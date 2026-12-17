@@ -19,11 +19,8 @@ struct StoryTextView: View {
     /// Opens the linked page in the standardized in-app Safari browser.
     @Environment(\.openInAppBrowser) private var openInAppBrowser
 
-    /// Shared interaction state (drives the upvote arrow's color) and the upvote
-    /// action (handles the login gate and the vote toggle).
+    /// Shared interaction state, for the comments' arrows and hearts.
     @Environment(InteractionStore.self) private var interactionStore
-    @Environment(\.upvote) private var upvote
-    @Environment(\.favorite) private var favorite
     @Environment(\.upvoteComment) private var upvoteComment
     @Environment(\.favoriteComment) private var favoriteComment
     /// Gates commenting and replying, which need an account, behind the same
@@ -44,12 +41,15 @@ struct StoryTextView: View {
     /// Whether new accounts' names are tinted. Off, their page isn't read.
     @AppStorage(ReadingSettings.highlightsNewUsersKey) private var highlightsNewUsers = true
 
-    private var isUpvoted: Bool { interactionStore.interaction(for: storyId).isUpvoted }
-    private var isFavorited: Bool { interactionStore.interaction(for: storyId).isFavorited }
+    /// Which side the header's thumbnail sits on, and how large it is, as in
+    /// the feed: set from the Thumbnail Position and Thumbnail Size settings.
+    @Environment(\.thumbnailPosition) private var thumbnailPosition
+    @Environment(\.thumbnailSize) private var thumbnailSize
 
-    /// The fetched score plus any optimistic vote adjustment from the shared store,
-    /// so this view stays in sync with the story's feed row.
-    private var displayedScore: Int { storyData.score + interactionStore.scoreDelta(for: storyId) }
+    /// The gaps in the header at the reader's text size, the feed's: between
+    /// the source line and the title, and above the action row.
+    @ScaledMetric(relativeTo: .body) private var titleSpacing: CGFloat = 5
+    @ScaledMetric(relativeTo: .body) private var actionsSpacing: CGFloat = 12
 
     /// Height of the large in-content title and how far the list has scrolled,
     /// used to fade the small nav-bar title in as the large one scrolls off.
@@ -60,14 +60,13 @@ struct StoryTextView: View {
     /// answers, and the toolbar's compose button opens it.
     @State private var draft = CommentDraft()
 
-    /// The edge the system puts toolbar items on when it gathers them into a
-    /// vertical bar — an iPhone Duo — or `nil` where it doesn't.
-    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
-
-    /// Whether the compose button floats over the thread. Where there's a
-    /// vertical bar it joins the thread's other buttons there instead, as a
-    /// toolbar item, rather than floating as a second set of controls.
-    private var floatsComposeButton: Bool { toolbarVerticalEdge == nil }
+    /// Whether the compose button floats over the thread. Where the system
+    /// gathers toolbar items into a vertical bar — an iPhone Duo — it joins
+    /// the thread's other buttons there instead, as a toolbar item, rather
+    /// than floating as a second set of controls. Kept current by
+    /// `readsVerticalToolbar(into:)`, since the vertical bar's environment
+    /// value only exists on iOS 27.1 and later.
+    @State private var floatsComposeButton = true
 
     /// The reader's comment awaiting confirmation of its deletion.
     @State private var deleteTarget: Comment?
@@ -134,6 +133,7 @@ struct StoryTextView: View {
         // but with its own controls unreachable. Nothing floats at rest when
         // the compose button is in the toolbar.
         .contentMargins(.bottom, floatsComposeButton ? CommentComposer.reservedHeight : 0)
+        .readsVerticalToolbar(into: $floatsComposeButton)
         .navigationBarTitleDisplayMode(.inline)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.y + geometry.contentInsets.top
@@ -486,14 +486,12 @@ extension StoryTextView {
         }
     }
 
-    /// The post's details shown above the comments: headline, optional body,
-    /// byline, and the score/comment row with the upvote and favorite
-    /// controls. Scrolls away above the pinned comments header.
+    /// The post's details shown above the comments, laid out as its card in
+    /// the feed: the source line and title beside the thumbnail, then the
+    /// post's text or poll, and the feed's action row across the bottom.
+    /// Scrolls away above the pinned comments header.
     private var storyDetailSection: some View {
-        // The byline sits nearer the title and body above it than they sit
-        // to each other, and nearer still to the actions below, as in the
-        // story row.
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: actionsSpacing) {
             VStack(alignment: .leading, spacing: 20) {
                 storyHeader
                 if let text = storyData.text {
@@ -505,103 +503,104 @@ extension StoryTextView {
                     PollView(pollID: storyId, optionIDs: storyData.pollOptionIDs)
                 }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                StoryByline(author: storyData.by, timestamp: storyData.timestamp) {
-                    path.append(ItemNavigation.userProfile(user: storyData.by))
-                }
-                .font(.callout)
-                HStack {
-                    // Upvote button: arrow turns orange once upvoted; the action
-                    // handles login and the toggle.
-                    Button(action: {
-                        upvote(storyData)
-                    }) {
-                        HStack {
-                            Image(systemName: "arrow.up")
-                                .fontWeight(isUpvoted ? .bold : .regular)
-                                .foregroundColor(isUpvoted ? .orange : .gray)
-                                // Bounces as the vote lands, as in the story row.
-                                .symbolEffect(.bounce.up, value: isUpvoted)
-                            Text("\(displayedScore)")
-                                .font(.footnote)
-                                .foregroundStyle(isUpvoted ? .orange : .gray)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isUpvoted ? Text("Remove Upvote") : Text("Upvote"))
-                    .accessibilityValue(Text("^[\(displayedScore) point](inflect: true)"))
-                    HStack {
-                        Image(systemName: "bubble")
-                            .foregroundColor(.gray)
-                        Text("\(storyData.commentCount)")
-                            .font(.footnote)
-                            .foregroundStyle(.gray)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text("^[\(storyData.commentCount) comment](inflect: true)"))
-                    // Share the post's Hacker News page via the share sheet.
-                    ShareLink(item: storyData.hackerNewsURL) {
-                        Image(systemName: "paperplane")
-                            .foregroundColor(.gray)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("Share"))
-                    // Favorite the post. The heart fills red once favorited.
-                    Button(action: {
-                        favorite(storyData)
-                    }) {
-                        Image(systemName: isFavorited ? "heart.fill" : "heart")
-                            .foregroundColor(isFavorited ? .red : .gray)
-                            // Fills in place and bounces, as in the story row.
-                            .contentTransition(.symbolEffect(.replace))
-                            .symbolEffect(.bounce, value: isFavorited)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isFavorited ? Text("Unfavorite") : Text("Favorite"))
-                }
-            }
+            StoryActionRow(story: storyData)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
     }
 
-    /// The story's headline. For a link post reached via its comments, the
-    /// thumbnail is shown to the left of the title and the whole header is
-    /// tappable, navigating to the linked page — mirroring the story cell's
-    /// behavior.
-    @ViewBuilder
+    /// The source line and title, with a link post's thumbnail on the side
+    /// the feed puts it. The title and thumbnail open the linked page.
     private var storyHeader: some View {
-        if storyData.storyType == .link, let url = storyData.url {
-            Button {
-                openInAppBrowser(url)
-            } label: {
-                HStack(spacing: 12) {
-                    StoryThumbnailView(status: storyData.thumbnailStatus)
+        HStack(alignment: .top, spacing: 14) {
+            if thumbnailPosition == .left {
+                thumbnailButton
+            }
+            VStack(alignment: .leading, spacing: titleSpacing) {
+                StorySourceLine(story: storyData) {
+                    path.append(ItemNavigation.userProfile(user: storyData.by))
+                }
+                if let url = linkURL {
+                    Button {
+                        openInAppBrowser(url)
+                    } label: {
+                        titleView
+                    }
+                    .buttonStyle(.plain)
+                } else {
                     titleView
                 }
             }
-            .buttonStyle(.plain)
-        } else {
-            titleView
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if thumbnailPosition == .right {
+                thumbnailButton
+            }
         }
     }
 
-    /// The large in-content title, with the link's domain beneath it in small
-    /// secondary text, matching the feed's "(domain)" styling. The title's
-    /// measured height drives the fade-in of the small nav-bar title as it
-    /// scrolls off.
-    private var titleView: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(storyData.title)
-                .font(.title2)
-                .fontWeight(.heavy)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
-            if let domain = storyData.displayDomain {
-                Text("(\(domain))")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+    /// The page a link post points to; a text post has none.
+    private var linkURL: URL? {
+        storyData.storyType == .link ? storyData.url : nil
+    }
+
+    /// A link post's thumbnail at the feed's size, opening the page as the
+    /// title does. Nothing for a text post, or when thumbnails are hidden.
+    @ViewBuilder
+    private var thumbnailButton: some View {
+        if let url = linkURL, let side = thumbnailSize.side {
+            Button {
+                openInAppBrowser(url)
+            } label: {
+                StoryThumbnailView(
+                    status: storyData.thumbnailStatus,
+                    size: side,
+                    height: (side * ThumbnailSize.heightRatio).rounded(),
+                    cornerRadius: side * 14 / 100
+                )
             }
+            .buttonStyle(.plain)
         }
+    }
+
+    /// The title, a size up from the feed's. Its measured height drives the
+    /// fade-in of the small nav-bar title as it scrolls off.
+    private var titleView: some View {
+        Text(storyData.title)
+            .font(.title2)
+            .fontWeight(.bold)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
+    }
+}
+
+private extension View {
+    /// Keeps `floatsComposeButton` false while the system gathers toolbar
+    /// items into a vertical bar, and true otherwise. Before iOS 27.1 there's
+    /// no vertical bar to read, so the button always floats.
+    @ViewBuilder
+    func readsVerticalToolbar(into floatsComposeButton: Binding<Bool>) -> some View {
+        if #available(iOS 27.1, *) {
+            modifier(VerticalToolbarReader(floatsComposeButton: floatsComposeButton))
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 27.1, *)
+private struct VerticalToolbarReader: ViewModifier {
+    @Binding var floatsComposeButton: Bool
+
+    /// The edge the system puts toolbar items on when it gathers them into a
+    /// vertical bar — an iPhone Duo — or `nil` where it doesn't.
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: toolbarVerticalEdge == nil, initial: true) { _, floats in
+                floatsComposeButton = floats
+            }
     }
 }
 

@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// The Debug tab, shown when debug mode is on: live request counts per API,
+/// The Debug page, opened from the feed when debug mode is on: live request counts per API,
 /// broken down by endpoint, to see where the app's traffic actually goes, and
 /// the crash and performance reports MetricKit has delivered.
 struct DebugView: View {
@@ -50,6 +50,7 @@ struct DebugView: View {
             }
             .themedScreenBackground(grouped: true)
             .navigationTitle("Debug")
+            .closesSheet()
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Reset", systemImage: "arrow.counterclockwise") {
@@ -88,11 +89,13 @@ struct DebugView: View {
             VStack(alignment: .leading) {
                 Text(report.summary)
                     .lineLimit(3)
-                Text([report.receivedAt.formatted(date: .abbreviated, time: .shortened), report.appVersion]
-                    .compactMap(\.self)
-                    .joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(
+                    [report.receivedAt.formatted(date: .abbreviated, time: .shortened), report.appVersion]
+                        .compactMap(\.self)
+                        .joined(separator: " · ")
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         } icon: {
             Image(systemName: report.kind.systemImage)

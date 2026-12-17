@@ -27,7 +27,7 @@ enum ThumbnailSize: String, CaseIterable, Identifiable {
 
     /// The largest side any choice gives, in points, which the thumbnail
     /// cache downsamples to.
-    nonisolated static let largestSide: CGFloat = 84
+    nonisolated static let largestSide: CGFloat = 100
 
     /// The stored choice, for code outside a view — the feeds deciding whether
     /// to prefetch thumbnails.
@@ -55,15 +55,22 @@ enum ThumbnailSize: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The side of the square thumbnail, in points, or `nil` when hidden.
+    /// The thumbnail's width, in points, or `nil` when hidden. Story rows draw
+    /// it a little shorter than it is wide (see `heightRatio`).
     var side: CGFloat? {
         switch self {
-        case .small: 56
-        case .medium: 70
+        case .small: 64
+        case .medium: 80
         case .large: Self.largestSide
         case .hidden: nil
         }
     }
+}
+
+extension ThumbnailSize {
+    /// A story row's thumbnail height as a share of its width: 100 by 88 at
+    /// the largest size.
+    nonisolated static let heightRatio: CGFloat = 0.88
 }
 
 extension EnvironmentValues {
