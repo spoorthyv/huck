@@ -130,6 +130,26 @@ extension ShapeStyle where Self == ThemeStyle {
 
 // MARK: - Screens
 
+extension Color {
+    /// Icons of a glass bar's items that aren't selected, the tab bar's and
+    /// the feed tabs': the primary label color a little softer than the
+    /// selected item's, but well short of the system's grey secondary.
+    /// Figma's glass bars draw them as `label/primary` at 80%.
+    static let unselectedBarItem = Color.primary.opacity(0.8)
+
+    /// The tint of a glass bar in dark mode: toward black, so the bar reads
+    /// as a dark, see-through strip rather than grey.
+    static let darkBarGlassTint = Color.black.opacity(0.4)
+}
+
+extension Glass {
+    /// The glass of the app's bars, the tab bar and the feed tabs': regular
+    /// glass, tinted toward black in dark mode and plain in light mode.
+    static func bar(for colorScheme: ColorScheme) -> Glass {
+        colorScheme == .dark ? .regular.tint(.darkBarGlassTint) : .regular
+    }
+}
+
 extension View {
     /// Tints the view with the theme's accent: links, toggles, buttons.
     /// (`.themeTint()` can't be written, as `tint` takes an optional

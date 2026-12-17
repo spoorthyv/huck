@@ -360,7 +360,7 @@ struct StoryFeedView: View {
             editTabs()
         }
         .clipShape(.capsule)
-        .glassEffect(colorScheme == .dark ? .regular.tint(.black.opacity(0.4)) : .regular, in: .capsule)
+        .glassEffect(.bar(for: colorScheme), in: .capsule)
         // Along the bottom, as wide as the cards above it.
         .padding(.horizontal, barEdge == .bottom ? StoryCellView.cardRowInsets.leading : 8)
     }

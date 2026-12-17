@@ -248,17 +248,16 @@ private struct FeedTabBar: View {
     private static let lensSize = CGSize(width: 72, height: height)
     private static let swollenLensSize = CGSize(width: 82, height: height + 2 * swell)
 
-    /// In dark mode the glass is tinted toward black, so the bar reads as a
-    /// dark, see-through strip rather than grey; light mode keeps plain glass.
+    /// The app's bar glass, answering a touch.
     private var glass: Glass {
-        colorScheme == .dark ? .regular.tint(.black.opacity(0.4)).interactive() : .regular.interactive()
+        .bar(for: colorScheme).interactive()
     }
 
     /// The lens's glass: clear, but in dark mode tinted as the bar is, to
     /// take out the milky wash clear glass lays over a dark bar, so only its
     /// edge shows.
     private var lensGlass: Glass {
-        colorScheme == .dark ? .clear.tint(.black.opacity(0.4)) : .clear
+        colorScheme == .dark ? .clear.tint(.darkBarGlassTint) : .clear
     }
 
     /// The pill behind the page showing: a lighter tint of the bar.
@@ -266,9 +265,8 @@ private struct FeedTabBar: View {
         colorScheme == .dark ? .white.opacity(0.12) : .primary.opacity(0.12)
     }
 
-    /// Icons of the tabs not showing: a little softer than the selected one,
-    /// but well short of the system's grey secondary.
-    private static let unselectedStyle = Color.primary.opacity(0.8)
+    /// Icons of the tabs not showing.
+    private static let unselectedStyle = Color.unselectedBarItem
 
     /// A tab's size, and its selected pill's.
     private static let tabSize = CGSize(width: 64, height: 46)
